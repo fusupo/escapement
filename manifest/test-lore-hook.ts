@@ -10,7 +10,7 @@
  * JSON may decide which project it reads.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assert, cleanup, sh, tempDir } from "./factory/testkit.ts";
@@ -123,6 +123,66 @@ function contextPath() {
   );
 }
 
+type HookEntry = { matcher?: string; hooks: { type: string; command: string; timeout?: number }[] };
+
+function registration() {
+  console.log("\nRegistration\n");
+
+  const config = JSON.parse(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf-8")) as { hooks: Record<string, HookEntry[]> };
+  const lore = (c: string) => c.includes("load-project-lore.sh");
+  const all = Object.entries(config.hooks).flatMap(([event, entries]) =>
+    entries.flatMap((e) => e.hooks.map((h) => ({ event, matcher: e.matcher ?? "", ...h }))),
+  );
+  const ours = all.filter((h) => lore(h.command));
+  const entry = ours[0];
+
+  // Claude Code matches the session's source against the matcher as a
+  // regular expression over the whole value.
+  const fires = (source: string) => new RegExp(`^(?:${entry?.matcher ?? "(?!)"})$`).test(source);
+  const script = (entry?.command ?? "").replace("${CLAUDE_PLUGIN_ROOT}", ROOT);
+  let executable = false;
+  try {
+    accessSync(script, constants.X_OK);
+    executable = true;
+  } catch {
+    executable = false;
+  }
+  assert(
+    entry !== undefined &&
+      entry.event === "SessionStart" &&
+      entry.type === "command" &&
+      ["startup", "clear", "compact"].every(fires) &&
+      !["resume", "fork"].some(fires) &&
+      typeof entry.timeout === "number" &&
+      entry.timeout <= 10 &&
+      entry.command.startsWith("${CLAUDE_PLUGIN_ROOT}/hooks/") &&
+      existsSync(script) &&
+      executable,
+    "lore-hook: hooks.json registers the hook for SessionStart on startup, clear and compact only, with a short timeout",
+  );
+
+  // Run the registered command string itself, as Claude Code would: from
+  // the project directory, with CLAUDE_PLUGIN_ROOT set and the stdin JSON
+  // naming the session's cwd (here a subdirectory of a far worktree).
+  const { parent, wt } = repo(settings("../reg-ctx"));
+  const text = "- Registered lore about the gearbox — *why: #5*\n";
+  mkdirSync(join(parent, "reg-ctx"));
+  writeFileSync(join(parent, "reg-ctx", "PROJECT_LORE.md"), text);
+  const registered = hook(JSON.stringify({ session_id: "s", hook_event_name: "SessionStart", source: "startup", cwd: join(wt, "sub") }), {
+    cmd: ["sh", "-c", entry?.command ?? "false"],
+    env: { ...process.env, CLAUDE_PLUGIN_ROOT: ROOT, CLAUDE_PROJECT_DIR: unrelated },
+  });
+  assert(
+    gives(registered, text),
+    "lore-hook: run as registered, the hook reads the session's cwd from stdin and prints the lore on stdout, exit 0, nothing on stderr",
+  );
+
+  assert(
+    ours.length === 1 && gives(registered, text),
+    "lore-hook: hooks.json registers exactly one lore hook and its output holds the lore text once",
+  );
+}
+
 function nothing() {
   console.log("\nWhen there is nothing to load\n");
 
@@ -217,6 +277,7 @@ function size() {
 
 try {
   contextPath();
+  registration();
   nothing();
   size();
   console.log("\nAll lore hook tests passed.");
