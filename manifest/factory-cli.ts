@@ -99,7 +99,8 @@ Commands:
   check [--contract <file>]     Readiness: is the contract valid and runnable in
                                 this project? Prints ready or needs_human with
                                 questions (no run needed). Without --contract,
-                                checks only the project's settings
+                                checks only the project's settings, from
+                                .escapement.md if it has one, else CLAUDE.md
   check-critique <file> [--final]
                                 Check a plan critique (- reads stdin) against
                                 critique.schema.json and its rules (no run

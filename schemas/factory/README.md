@@ -60,6 +60,10 @@ Some rules depend on more than one document, and only the runner checks them:
 
 A contract says what must be demonstrated, never how the project's checks run.
 `setup`, `static`, `verify` and `required-checks` come only from the project's
-`## Escapement Settings`, so a contract can't skip or narrow a required check.
+`## Escapement Settings` (in `.escapement.md`, committed or private, else
+CLAUDE.md: see docs/FACTORY_CLI.md, Settings), so a contract can't skip or
+narrow a required check. `factory check`'s readiness document names that
+source as `settings_source`, and lists anything ignored in `settings_ignored`
+(#133).
 A narrowed `verify` for quick feedback between fix attempts is planned with the
 fix loop (`docs/FACTORY_DESIGN.md` §6.2).

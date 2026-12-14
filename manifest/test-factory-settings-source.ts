@@ -9,6 +9,8 @@ import { readSettings } from "./factory/settings.ts";
 import { resolveContextPath } from "./factory/context.ts";
 import { PRIVATE_LABEL } from "./factory/settings-source.ts";
 import { validateRun } from "./factory/validate.ts";
+import { checkReadiness, readinessText } from "./factory/readiness.ts";
+import { schemaErrors } from "./factory/schemas.ts";
 import { assert, cleanup, makeRepo, sh, tempDir } from "./factory/testkit.ts";
 import { owner, SETTINGS, project } from "./factory/fixtures.ts";
 
@@ -160,6 +162,51 @@ async function run() {
       policyItems(c).some((i) => i.location === ".escapement.md" && i.detail.startsWith("validation file changed (matches .escapement.md)")) &&
         c.policy_reasons.some((r) => r.startsWith("execution policy: .escapement.md")),
       "settings-source: a validation-files entry for .escapement.md kept in .escapement.md itself makes the run sensitive",
+    );
+  }
+
+  console.log("\nfactory check reports the source (#133)\n");
+  {
+    // Committed .escapement.md wins: CLAUDE.md's section and a private copy in the main checkout are ignored.
+    const root = realpathSync(makeRepo({ branch: "main", claudeMd: `# P\n\n${SETTINGS}` }));
+    commitFiles(root, { ".escapement.md": POLICY }, "committed settings");
+    const wt = join(realpathSync(tempDir("settings-check-")), "wt");
+    sh("git", ["worktree", "add", "-q", "-b", "run", wt], root);
+    const priv = realpathSync(makeRepo({ branch: "main", claudeMd: `# P\n\n${SETTINGS}` }));
+    const privWt = join(realpathSync(tempDir("settings-check-")), "wt");
+    sh("git", ["worktree", "add", "-q", "-b", "run", privWt], priv);
+    writeFileSync(join(privWt, ".escapement.md"), POLICY);
+    const a = checkReadiness({ projectDir: wt, source: "" });
+    const b = checkReadiness({ projectDir: privWt, source: "" });
+    assert(
+      a.settings_source === ".escapement.md" && a.settings_ignored!.some((i) => i.startsWith("CLAUDE.md's Escapement Settings section")) &&
+        b.settings_source === "CLAUDE.md" && b.settings_ignored!.some((i) => i.includes("in the run worktree (untracked, ignored")) &&
+        readinessText(a).includes("settings: .escapement.md (ignored: CLAUDE.md's Escapement Settings section"),
+      "settings-source: factory check reports the settings source and what was ignored, a CLAUDE.md section or an untracked copy",
+    );
+  }
+  {
+    const root = realpathSync(makeRepo({ branch: "main", claudeMd: NO_SETTINGS }));
+    writeFileSync(join(root, ".escapement.md"), POLICY);
+    appendFileSync(join(root, ".git", "info", "exclude"), "/.escapement.md\n");
+    const wt = join(realpathSync(tempDir("settings-check-")), "wt");
+    sh("git", ["worktree", "add", "-q", "-b", "run", wt], root);
+    const r = checkReadiness({ projectDir: wt, source: "" });
+    assert(
+      r.settings_source === ".escapement.md (untracked, main checkout)" && r.status === "ready" && readinessText(r).includes("settings: .escapement.md (untracked, main checkout)"),
+      "settings-source: factory check labels a private source as untracked, main checkout",
+    );
+  }
+  {
+    const root = realpathSync(makeRepo({ branch: "main", claudeMd: `# P\n\n${SETTINGS}` }));
+    commitFiles(root, { ".escapement.md": POLICY }, "both files");
+    const r = checkReadiness({ projectDir: root, source: "" });
+    const ok = schemaErrors("readiness", r).length === 0 && typeof r.settings_source === "string" && Array.isArray(r.settings_ignored) && r.settings_ignored.length > 0;
+    const badSource = schemaErrors("readiness", { ...r, settings_source: 42 }).length > 0;
+    const badIgnored = schemaErrors("readiness", { ...r, settings_ignored: "CLAUDE.md" }).length > 0 && schemaErrors("readiness", { ...r, settings_ignored: [7] }).length > 0;
+    assert(
+      ok && badSource && badIgnored,
+      "settings-source: factory check output with settings_source and settings_ignored validates against the readiness schema and a wrong type is refused",
     );
   }
 
