@@ -8,7 +8,7 @@ import { tx, getRun, transitionRun, recordEvent, type RunRow, type AttemptRow } 
 import { listLocks, worktreeLock, BUILD_LOCK } from "./locks.ts";
 import type { Owner } from "./owner.ts";
 import { parseContract } from "./schemas.ts";
-import { readSettings } from "./settings.ts";
+import { readSettings, type LoadedSettings } from "./settings.ts";
 import { manualProgress } from "./manual.ts";
 
 /** What an approval lets skills do without asking (§3.6). */
@@ -142,13 +142,19 @@ const APPROVABLE = ["planned", "approved", "implementing"] as const;
  *   `max-attempts` setting). Later approvals never move either (budgets
  *   are not reset), so a later commit to the settings can't change them.
  * - Approving a different contract supersedes the active authorization.
- *   Approving the same contract again changes nothing.
+ *   Approving the same contract again changes nothing, except that it
+ *   records the current settings as the baseline when they differ from
+ *   the stored one (`settings_rebased`), in any open state: that is how
+ *   the operator accepts private settings changed mid-run (#133).
+ * - The settings in effect are recorded in the authorization's
+ *   `baseline_json` (`settingsBaseline`), so a private `.escapement.md`
+ *   is fixed at approval (`assertSettingsPinned`).
  */
 export function approveRun(
   db: Database,
   runId: string,
   opts: { contractFile: string; budgetMs: number; maxAttempts?: number; cwd?: string; owner?: Owner },
-): { run: RunRow; authorization: AuthorizationRow; changed: boolean; superseded: string | null } {
+): { run: RunRow; authorization: AuthorizationRow; changed: boolean; superseded: string | null; settings_rebased: boolean } {
   const path = resolve(opts.cwd ?? process.cwd(), opts.contractFile);
   let content: Buffer;
   try {
@@ -161,6 +167,22 @@ export function approveRun(
 
   const result = tx(db, () => {
     const run = getRun(db, runId);
+    const loaded = readSettings(run.worktree_path);
+    const baseline = JSON.stringify(settingsBaseline(loaded));
+    const active = activeAuthorization(db, runId);
+    if (run.state !== "closed" && active?.contract_digest === digest && contract.run_id === run.run_id) {
+      if (active.baseline_json === baseline) return { run, authorization: active, changed: false, superseded: null, settings_rebased: false };
+      db.prepare("UPDATE factory_authorizations SET baseline_json = ? WHERE run_id = ? AND contract_digest = ?").run(baseline, runId, digest);
+      recordEvent(db, runId, "state_change", {
+        entity: "authorization",
+        to: "rebased",
+        contract_digest: digest,
+        from_baseline: active.baseline_json,
+        baseline: JSON.parse(baseline),
+        owner: opts.owner ?? null,
+      });
+      return { run, authorization: activeAuthorization(db, runId)!, changed: false, superseded: null, settings_rebased: true };
+    }
     if (!(APPROVABLE as readonly string[]).includes(run.state)) {
       throw new FactoryError("wrong_state", `run ${runId} is ${run.state}; only ${APPROVABLE.join(", ")} runs can be approved`);
     }
@@ -169,10 +191,6 @@ export function approveRun(
     }
     if (contract.issue != null && run.issue_number !== null && contract.issue !== run.issue_number) {
       throw new FactoryError("bad_contract", `${path} is for issue ${contract.issue}, but ${run.run_id} is issue ${run.issue_number}`);
-    }
-    const active = activeAuthorization(db, runId);
-    if (active?.contract_digest === digest) {
-      return { run, authorization: active, changed: false, superseded: null };
     }
     const now = new Date();
     if (active) {
@@ -183,10 +201,11 @@ export function approveRun(
     // A contract approved before (then revoked or superseded) is re-activated.
     db.prepare(
       `INSERT INTO factory_authorizations (run_id, contract_digest, baseline_json, authorizes_json, status, approved_at)
-       VALUES (?, ?, '{}', ?, 'active', ?)
-       ON CONFLICT (run_id, contract_digest) DO UPDATE SET status = 'active', approved_at = excluded.approved_at, ended_at = NULL`,
-    ).run(runId, digest, JSON.stringify(AUTHORIZES), nowIso(now));
-    const maxAttempts = opts.maxAttempts ?? readSettings(run.worktree_path).settings.maxAttempts;
+       VALUES (?, ?, ?, ?, 'active', ?)
+       ON CONFLICT (run_id, contract_digest) DO UPDATE SET status = 'active', approved_at = excluded.approved_at, ended_at = NULL,
+         baseline_json = excluded.baseline_json`,
+    ).run(runId, digest, baseline, JSON.stringify(AUTHORIZES), nowIso(now));
+    const maxAttempts = opts.maxAttempts ?? loaded.settings.maxAttempts;
     db.prepare(
       `UPDATE factory_runs SET contract_digest = ?, tier_proposed = ?, deadline_at = COALESCE(deadline_at, ?),
          max_attempts = COALESCE(max_attempts, ?) WHERE run_id = ?`,
@@ -203,10 +222,57 @@ export function approveRun(
       authorization: activeAuthorization(db, runId)!,
       changed: true,
       superseded: active?.contract_digest ?? null,
+      settings_rebased: false,
     };
   });
   atomicWrite(join(result.run.artifact_dir, "contract.json"), content);
   return result;
+}
+
+/**
+ * The settings baseline an approval records (#133): which source applied
+ * (`.escapement.md`, the main checkout's private file, or CLAUDE.md),
+ * whether it is private, and the digest of its factory keys.
+ */
+export function settingsBaseline(loaded: Pick<LoadedSettings, "label" | "kind" | "digest">) {
+  return { settings: { source: loaded.label, private: loaded.kind === "private", digest: loaded.digest } };
+}
+
+/**
+ * Private settings are fixed at approval (#133). A private `.escapement.md`
+ * has no git history, so the base/head comparison can't see it change; the
+ * approval's baseline stands in. Refused (blocked `settings_changed`) when
+ * the approval recorded settings, the approved or the current source is
+ * private, the current source isn't a committed `.escapement.md` (a
+ * committed change is a visible policy change in the branch, flagged by
+ * classify instead), and the source or the digest differs. A run approved
+ * before baselines existed (`'{}'`) is never refused. Re-running `factory
+ * approve` with the same contract records the new settings.
+ */
+export function assertSettingsPinned(
+  authorization: Pick<AuthorizationRow, "baseline_json">,
+  loaded: Pick<LoadedSettings, "label" | "kind" | "digest">,
+  runId: string,
+): void {
+  let approved: { source?: string; private?: boolean; digest?: string } | undefined;
+  try {
+    approved = JSON.parse(authorization.baseline_json)?.settings;
+  } catch {
+    approved = undefined;
+  }
+  if (!approved) return;
+  const nowPrivate = loaded.kind === "private";
+  if (!approved.private && !nowPrivate) return;
+  if (loaded.kind === "committed") return;
+  if (approved.source === loaded.label && approved.digest === loaded.digest) return;
+  const what =
+    approved.source === loaded.label
+      ? `${loaded.label} changed`
+      : `the settings source changed from ${approved.source} to ${loaded.label}`;
+  throw blocked(
+    "settings_changed",
+    `the Escapement settings of run ${runId} changed since it was approved: ${what}. Private settings are fixed at approval; re-run factory approve with the same contract to accept the new settings`,
+  );
 }
 
 /** End the active authorization (§3.6). Available past the run deadline. */

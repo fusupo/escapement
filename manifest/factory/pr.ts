@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { FactoryError, blocked, atomicWrite } from "./util.ts";
 import { tx, getRun, transitionRun, recordEvent, type RunRow, type RunState } from "./state.ts";
 import { faultPoint } from "./fault.ts";
-import { activeAuthorization, contractDigest, deadlinePassed, type AuthorizationRow } from "./runs.ts";
+import { activeAuthorization, contractDigest, deadlinePassed, assertSettingsPinned, type AuthorizationRow } from "./runs.ts";
 import { currentReport } from "./attempts.ts";
 import { manualProgress } from "./manual.ts";
 import { identityHolds } from "./revision.ts";
@@ -144,7 +144,10 @@ export async function openPr(
 
     // The gate, recorded before the PR shows it: a crash after this point
     // leaves the database ahead of the PR, and the rerun records nothing new.
-    const limits = gateLimits(loadSettings(run.worktree_path).settings);
+    const loadedSettings = loadSettings(run.worktree_path);
+    // Private settings are fixed at approval (#133): checked before the gate reads its limits.
+    assertSettingsPinned(auth, loadedSettings, runId);
+    const limits = gateLimits(loadedSettings.settings);
     const gate = evaluateGate(gatherFacts(db, run, report, auth.contract_digest), limits);
     const { changed } = recordGate(db, runId, gate, {
       attempt: report.attempt,

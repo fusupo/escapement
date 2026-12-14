@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "n
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FactoryError, atomicWrite, blocked } from "./util.ts";
-import { requireExecutable, contractDigest, type AuthorizationRow } from "./runs.ts";
+import { requireExecutable, contractDigest, assertSettingsPinned, type AuthorizationRow } from "./runs.ts";
 import { tx, getRun, getAttempt, transitionRun, transitionAttempt, recordEvent, type RunRow, type AttemptRow, type AttemptError, type ErrorCause } from "./state.ts";
 import { withLocks, worktreeLock, BUILD_LOCK, setLockChild } from "./locks.ts";
 import type { ChildGroup } from "./process.ts";
@@ -182,6 +182,8 @@ function prepare(db: Database, runId: string, owner: Owner): Prepared {
   if (loaded.errors.length) {
     throw blocked("bad_setting", `invalid Escapement Settings in ${loaded.source}: ${loaded.errors.map((e) => `${e.key}: ${e.message}`).join("; ")}`);
   }
+  // Private settings are fixed at approval (#133): refused before an attempt is used.
+  assertSettingsPinned(authorization, loaded, runId);
   const settings = loaded.settings;
 
   const contractPath = join(run.artifact_dir, "contract.json");
