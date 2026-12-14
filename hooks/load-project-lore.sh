@@ -35,7 +35,8 @@
 # and the folders alone (readlink, cd -P), so nothing of the target is read
 # before the decision. A refused lore gives one line naming the lore and its
 # folder, never the target. A link that can't be resolved (its target's
-# folder doesn't exist), or a dangling one inside the folder, prints nothing.
+# folder doesn't exist, or a path part or link text holds a newline), or a
+# dangling one inside the folder, prints nothing.
 #
 # The hook never fails a session: outside git, without git, without a lore
 # file, with an empty or unreadable one, or on any unexpected input it prints
@@ -80,27 +81,48 @@ main_root() {
   (cd "$top" 2>/dev/null && pwd -P)
 }
 
-# The physical path that $1 names, following every symlink on the way:
-# each step resolves the directory part with cd -P (so `..` is taken after
-# directory links, as the kernel does) and follows a link in the last part
-# with readlink, which reads only the link text. The file finally named is
-# never opened or read. Fails when a directory on the way doesn't exist, or
-# after 40 links.
+# A physical directory path, printed without a trailing newline. Command
+# substitution drops trailing newlines, so a directory named "Y<newline>"
+# would read as "Y", which may be a symlink somewhere else (#136, review:1):
+# the output is captured with a sentinel and any newline in it fails.
+NL=$'\n'
+phys_dir() {
+  local out
+  out="$(cd -P -- "$1" 2>/dev/null && pwd -P && printf x)" || return 1
+  out="${out%x}"
+  out="${out%"$NL"}"
+  [[ -n "$out" && "$out" != *"$NL"* ]] || return 1
+  printf '%s' "$out"
+}
+
+# The physical path that $1 (absolute) names, following every symlink on the
+# way: each step resolves the directory part with cd -P (so `..` is taken
+# after directory links, as the kernel does) and follows a link in the last
+# part with readlink, which reads only the link text. Path parts come from
+# parameter expansion, never from dirname or basename. The file finally named
+# is never opened or read. Fails, so the hook prints nothing, when a
+# directory on the way doesn't exist, when a path part or link text holds a
+# newline, on an empty, "." or ".." last part, or after 40 links.
 real_path() {
   local p="$1" dir base link hops=0
   while :; do
-    dir="$(cd -P -- "$(dirname -- "$p")" 2>/dev/null && pwd -P)" || return 1
-    [[ -n "$dir" ]] || return 1
-    base="$(basename -- "$p")"
+    [[ "$p" == /* && "$p" != *"$NL"* ]] || return 1
+    dir="${p%/*}"
+    [[ -n "$dir" ]] || dir="/"
+    base="${p##*/}"
+    [[ -n "$base" && "$base" != "." && "$base" != ".." ]] || return 1
+    dir="$(phys_dir "$dir")" || return 1
     if [[ "$dir" == "/" ]]; then p="/$base"; else p="$dir/$base"; fi
     if [[ ! -L "$p" ]]; then
-      printf '%s\n' "$p"
+      printf '%s' "$p"
       return 0
     fi
     hops=$((hops + 1))
     (( hops <= 40 )) || return 1
-    link="$(readlink -- "$p" 2>/dev/null)" || return 1
-    [[ -n "$link" ]] || return 1
+    link="$(readlink -- "$p" 2>/dev/null && printf x)" || return 1
+    link="${link%x}"
+    link="${link%"$NL"}"
+    [[ -n "$link" && "$link" != *"$NL"* ]] || return 1
     case "$link" in
       /*) p="$link" ;;
       *) p="$dir/$link" ;;
@@ -112,7 +134,7 @@ plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)" || ex
 ctx="$(cd "$cwd" 2>/dev/null && bash "$plugin_root/scripts/get-context-path.sh" --absolute 2>/dev/null)" || ctx=""
 if [[ -n "$ctx" ]]; then
   lore="$ctx/PROJECT_LORE.md"
-  folder="$(cd -P -- "$ctx" 2>/dev/null && pwd -P)" || exit 0
+  folder="$(phys_dir "$ctx")" || exit 0
 else
   root="$(main_root "$cwd")" || exit 0
   [[ -n "$root" ]] || exit 0

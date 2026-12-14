@@ -548,6 +548,21 @@ function symlinks() {
     );
   }
 
+  {
+    // review:1 of attempt 1: command substitution dropped the trailing
+    // newline of "Y\n", so the check saw "Y", a link out of the folder.
+    const s = secret();
+    const p = withCtx("nl-ctx");
+    mkdirSync(join(p.ctx, "Y\n"));
+    symlinkSync(s.dir, join(p.ctx, "Y"));
+    symlinkSync("Y\n", join(p.ctx, "X"));
+    symlinkSync("X/agent.env", p.lore);
+    assert(
+      [p.main, p.wt].map((d) => hook(start(d))).every(quiet),
+      "lore-hook: a directory whose name ends in a newline, beside a same-named symlink out of the folder, gives nothing of the outside file, exit 0, no stderr",
+    );
+  }
+
   // AC-2: the refusal line, and dangling links.
   {
     const s = secret();
@@ -582,6 +597,25 @@ function symlinks() {
         outR.stderr === "" &&
         outR.stdout === refusal(outside.lore, outside.ctx),
       "lore-hook: a dangling symlink inside the folder, or one into a directory that does not exist, prints nothing, and a dangling one into an existing directory outside gets the one-line refusal, exit 0, no stderr",
+    );
+  }
+
+  {
+    const text = "- Lore behind a newline — *why: #9*\n";
+    const mid = withCtx("nl-mid-ctx");
+    writeFileSync(join(mid.ctx, "a\nb.md"), text);
+    symlinkSync("a\nb.md", mid.lore);
+    const end = withCtx("nl-end-ctx");
+    writeFileSync(join(end.ctx, "lore.md\n"), text);
+    symlinkSync("lore.md\n", end.lore);
+    const dir = withCtx("nl-dir-ctx");
+    mkdirSync(join(dir.ctx, "D\nE"));
+    writeFileSync(join(dir.ctx, "D\nE", "lore.md"), text);
+    symlinkSync("D\nE", join(dir.ctx, "dl"));
+    symlinkSync("dl/lore.md", dir.lore);
+    assert(
+      [mid, end, dir].every((p) => quiet(hook(start(p.wt)))),
+      "lore-hook: a link text or directory that contains a newline, in the middle or at the end, prints nothing, exit 0, no stderr",
     );
   }
 
