@@ -290,6 +290,12 @@ function docs() {
       /load-project-lore\.sh\s+# SessionStart hook/.test(claude),
     "lore-hook: README and CLAUDE.md describe the SessionStart hook and list the script",
   );
+
+  const outside = /links to a file outside its folder is not loaded/;
+  assert(
+    outside.test(note) && outside.test(unfenced(hooks).join("\n")) && outside.test(unfenced(claudeHooks).join("\n")),
+    "lore-hook: CLAUDE.md, the README's Hooks section and CONTEXT_PATH.md say a lore linking outside its folder is not loaded",
+  );
 }
 
 /** A changelog entry: its line and the indented lines under it. */

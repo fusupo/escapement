@@ -96,6 +96,7 @@ ${XDG_DATA_HOME:-~/.local/share}/escapement/worktrees/{owner}-{repo}/{name}
 
 - A lore of up to 9,000 characters is added whole. A longer one is replaced by its absolute path and an instruction to read it before starting work, because Claude Code shows Claude only a preview of hook output over 10,000 characters.
 - The hook runs on startup, `/clear` and compaction. It doesn't run on resume or fork, whose restored conversation already holds the lore.
+- A `PROJECT_LORE.md` that links to a file outside its folder is not loaded (#136). The hook works out where a symlinked lore really points, from the links alone, and adds it only when that is inside the folder it was found in: the context directory or the main checkout. A symlinked context directory, or a lore linked to another file in the same folder, still loads. A link out of the folder gives one line naming the lore and its folder instead, never the target, so a repository can't pull a private file, such as a token or a key, into the session.
 - Outside git, or without a lore file, it adds nothing.
 
 **Remove any existing lore import.** A project that still imports its lore, with a `@…/PROJECT_LORE.md` or `@PROJECT_LORE.md` line (archive-work offered to add one before 2.11.0), must remove that line from CLAUDE.md or CLAUDE.local.md: the hook loads the lore, and with the import it would load twice.
