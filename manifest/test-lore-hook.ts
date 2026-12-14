@@ -292,6 +292,42 @@ function docs() {
   );
 }
 
+/** A changelog entry: its line and the indented lines under it. */
+function changelogEntry(readme: string, version: string): string {
+  const lines = readme.split("\n");
+  const at = lines.findIndex((l) => l.startsWith(`- ${version} (`));
+  if (at < 0) return "";
+  const out = [lines[at]];
+  for (const l of lines.slice(at + 1)) {
+    if (!/^\s+\S/.test(l)) break;
+    out.push(l);
+  }
+  return out.join("\n");
+}
+
+function release() {
+  console.log("\nRelease\n");
+
+  const readme = read("README.md");
+  const entry = changelogEntry(readme, "4.12.0");
+  const removal = (text: string) =>
+    /[Rr]emove any existing lore import/.test(text) && /\bCLAUDE\.md\b/.test(text) && /\bCLAUDE\.local\.md\b/.test(text);
+  const contextDoc = read("docs/CONTEXT_PATH.md");
+  assert(
+    removal(contextDoc.slice(contextDoc.indexOf("**Remove any existing lore import.**"))) &&
+      removal(section(readme, "## Hooks")) &&
+      removal(entry),
+    "lore-hook: CONTEXT_PATH.md, the README and the 4.12.0 changelog line tell projects to remove any PROJECT_LORE.md import from CLAUDE.md or CLAUDE.local.md",
+  );
+
+  const plugin = JSON.parse(read(".claude-plugin/plugin.json")) as { version: string };
+  const current = readme.match(/^\*\*Current:\*\* (\d+\.\d+\.\d+)$/m)?.[1] ?? "0";
+  assert(
+    atLeast(plugin.version, "4.12.0") && atLeast(current, "4.12.0") && /^- 4\.12\.0 \(\d{4}-\d{2}-\d{2}\): .*\(#127\)$/m.test(readme),
+    "release 4.12.0: plugin.json and README Current at least 4.12.0, with a changelog line for #127",
+  );
+}
+
 function nothing() {
   console.log("\nWhen there is nothing to load\n");
 
@@ -390,6 +426,7 @@ try {
   claudeMd();
   archiveWork();
   docs();
+  release();
   nothing();
   size();
   console.log("\nAll lore hook tests passed.");

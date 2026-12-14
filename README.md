@@ -558,9 +558,14 @@ fusupo
 
 ## Version
 
-**Current:** 4.11.0
+**Current:** 4.12.0
 
 **Changelog:**
+- 4.12.0 (2026-12-14): The project's lore is loaded by a SessionStart hook, not an `@` import in CLAUDE.md (#127)
+  - **The hook.** `hooks/load-project-lore.sh` adds `{context-path}/PROJECT_LORE.md` (else `PROJECT_LORE.md` in the main checkout's root) on startup, `/clear` and compaction, found from the main checkout, so it loads in any worktree wherever it lives. Up to 9,000 characters are added whole; a longer lore is replaced by its path and an instruction to read it first. Outside git, or without a lore file, it adds nothing
+  - **Remove any existing lore import.** A project with a `@…/PROJECT_LORE.md` line in CLAUDE.md or CLAUDE.local.md must remove it, or the lore loads twice. Escapement's own CLAUDE.md drops its `@~/escapement-ctx/PROJECT_LORE.md` import
+  - **archive-work 2.11.0** no longer offers to add a lore import to CLAUDE.md (Phase 4.5's first-run nudge)
+  - Outside the repository, the maintainer's `modify-escapement.sh` creates its run worktree with `scripts/worktree.sh`
 - 4.11.0 (2026-12-13): Escapement Settings can live in `.escapement.md`, committed or private, instead of CLAUDE.md (#133)
   - **Which file.** A committed `.escapement.md` in the worktree, else a private (untracked) one in the main checkout that every worktree sees, else CLAUDE.md. The file is chosen whole, never merged, and `CLAUDE.local.md` is never read. The runner (`manifest/factory/settings-source.ts`), `get-context-path.sh` and `migrate-archives.py` follow the same rule, and `factory check` reports `settings_source` and `settings_ignored`
   - **Private settings are fixed at approval.** `factory approve` records the settings in the authorization's `baseline_json`. A private file changed mid-run refuses `validate` and `pr` with `settings_changed` (no attempt used) until `factory approve` runs again with the same contract, which records the new settings (`settings_rebased`). Moving committed settings between CLAUDE.md and `.escapement.md` is an execution-policy change
