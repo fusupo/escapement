@@ -554,9 +554,13 @@ fusupo
 
 ## Version
 
-**Current:** 4.10.1
+**Current:** 4.11.0
 
 **Changelog:**
+- 4.11.0 (2026-12-13): Escapement Settings can live in `.escapement.md`, committed or private, instead of CLAUDE.md (#133)
+  - **Which file.** A committed `.escapement.md` in the worktree, else a private (untracked) one in the main checkout that every worktree sees, else CLAUDE.md. The file is chosen whole, never merged, and `CLAUDE.local.md` is never read. The runner (`manifest/factory/settings-source.ts`), `get-context-path.sh` and `migrate-archives.py` follow the same rule, and `factory check` reports `settings_source` and `settings_ignored`
+  - **Private settings are fixed at approval.** `factory approve` records the settings in the authorization's `baseline_json`. A private file changed mid-run refuses `validate` and `pr` with `settings_changed` (no attempt used) until `factory approve` runs again with the same contract, which records the new settings (`settings_rebased`). Moving committed settings between CLAUDE.md and `.escapement.md` is an execution-policy change
+  - Skills: setup-work 1.5.0, do-work 1.8.0, validate-work 1.6.0, archive-work 2.10.0, stash-artifact 1.1.0, manifest-bootstrap 1.1.0, manifest-check 1.1.0, manifest-sync 1.1.0, manifest-dispatch 1.2.0
 - 4.10.1 (2026-11-21): archive-work's session discovery searches only this repository, numbers a session's logs in order, and never deletes a newer log (#129)
   - **Only this repository.** Phase 1.6 no longer matches a sibling repository whose path starts like the main checkout's, nor another repository's managed worktrees. A transcript counts only when it started in one of this repository's worktrees: those `git worktree list` shows (prunable ones included), the managed ones, and every run recorded for this repository (`factory status --all`, which block A now passes on). A removed worktree nothing records is no longer found
   - **In order.** Slices wait in the git dir until block B, which brings them in with the hook logs: sessions by first timestamp, and within a session its hook logs before its slice

@@ -147,6 +147,17 @@ function run() {
     );
   }
 
+  {
+    // The release: its changelog line and a minimum version, never the exact current one.
+    const version = JSON.parse(read(".claude-plugin/plugin.json")).version as string;
+    const [major, minor] = version.split(".").map(Number);
+    const line = read("README.md").split("\n").find((l) => /^- 4\.11\.0 \(/.test(l)) ?? "";
+    assert(
+      (major > 4 || (major === 4 && minor >= 11)) && line.includes("#133") && line.includes(".escapement.md"),
+      "settings-source: the 4.11.0 release has a changelog line for .escapement.md and the plugin is at least 4.11.0",
+    );
+  }
+
   console.log("\nAll skills settings-source tests passed.");
 }
 
