@@ -88,7 +88,7 @@ No entry for the latest attempt: Phase 1 again (once). Resume never resets a bud
 bash "$FACTORY" --json validate '{run_id}'
 ```
 
-- **Exit 2 (`.error.kind` blocked):** no attempt was used and the run is unchanged. Report `.error.code` and `.error.message` and stop with result `blocked`. `dirty_tree` names the files: uncommitted work (commit it) or working files missing from `.git/info/exclude` (`factory exclude`).
+- **Exit 2 (`.error.kind` blocked):** no attempt was used and the run is unchanged. Report `.error.code` and `.error.message` and stop with result `blocked`. `dirty_tree` names the files: uncommitted work (commit it) or working files missing from `.git/info/exclude` (`factory exclude`). `settings_changed` means the project's private settings (an untracked `.escapement.md` in the main checkout) changed since the run was approved, and settings are fixed at approval (#133): ask the operator to re-run `factory approve '{run_id}' --contract '{artifact_dir}/contract.json'` with the same contract to accept them, or to put the old settings back, then validate again. Never edit the settings file to get past it.
 - **Exit 1:** report the error and stop with result `error`. No JSON, or exit 128 or more: the runner died (Phase 1).
 - **`.result.outcome` is `fail` or `error`:** the deterministic checks decided; no review is needed. The runner has already moved the run on (`.result.run_state`, why in `.result.run_reason`): back to `implementing` for another attempt, or `escalated` when it needs a human. For an `error`, `.result.error` names the cause. Go to Phase 4.
 - **`.result.outcome` is null** (status `awaiting_review`): note `.result.attempt` and go to Phase 3.
@@ -226,10 +226,11 @@ Use `fail` instead of `pass` for a failed check. Single-quote the note (a `'` in
 
 ---
 
-**Version:** 1.5.1
-**Last Updated:** 2026-11-19
+**Version:** 1.6.0
+**Last Updated:** 2026-12-13
 **Maintained By:** Escapement
 **Changelog:**
+- v1.6.0: `settings_changed` (the private `.escapement.md` changed after approval, #133) is reported with the fix: re-run `factory approve` with the same contract, or put the old settings back
 - v1.5.1: Manual checks: browser steps use the bundled Playwright tools, never a page fetch or `curl` unless the instructions name the shell; a missing browser names a set `PLAYWRIGHT_BROWSERS_PATH` as the likely cause, else the pinned install command, and records nothing either way; Phase 1 says a missing match stops everything except manual checks; `AskUserQuestion` is in `tools` (#120, from #107)
 - v1.5.0: A failed manual check can be re-entered through do-work: the fix goes onto the same PR and the manual checks are done again on the new head (#97)
 - v1.4.0: After a manual outcome refreshes the PR, report the gate's new recommendation from `.result.gate` and notify the operator whatever it is (PushNotification); a resolved `pass` can turn an earlier `ping` into `auto_merge` (#110)

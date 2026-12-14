@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { parseEscapementSettings } from "../init.ts";
 import { firstMatch } from "./glob.ts";
-import { fileAt, type ChangedFile } from "./revision.ts";
+import { type ChangedFile } from "./revision.ts";
+import { settingsSourceAt, settingsTextAt, fileOfLabel } from "./settings-source.ts";
 import { parseFactorySettings, settingsDigest, FACTORY_KEYS, type FactorySettings } from "./settings.ts";
 
 /**
@@ -41,8 +42,6 @@ export type Classification = {
   policy_reasons: string[];
 };
 
-/** The settings file, at the worktree root. */
-export const SETTINGS_FILE = "CLAUDE.md";
 
 /** A line that starts a test block, in the common test frameworks. */
 const TEST_START = new RegExp(
@@ -130,10 +129,20 @@ function fileDiff(worktree: string, base: string, head: string, path: string): s
   });
 }
 
-/** The raw factory settings in CLAUDE.md at `rev` (empty when it has none). */
+/**
+ * The raw factory settings that apply at `rev` (empty when there are none):
+ * a committed `.escapement.md` at `rev`, else the main checkout's private
+ * one (the same at every revision), else CLAUDE.md at `rev` (#133,
+ * settings-source.ts).
+ */
 export function settingsAt(worktree: string, rev: string): Map<string, string> {
-  const text = fileAt(worktree, rev, SETTINGS_FILE);
+  const text = settingsTextAt(worktree, rev);
   return text === null ? new Map() : parseEscapementSettings(text);
+}
+
+/** Whether raw settings hold any factory key. */
+function hasFactoryKey(raw: Map<string, string>): boolean {
+  return FACTORY_KEYS.some((k) => Boolean(raw.get(k)?.trim()));
 }
 
 /** How the factory settings differ between two revisions: the changed keys and any dropped required check. */
@@ -200,11 +209,25 @@ export function classifyChanges(opts: {
     }
   }
 
+  // The settings source can differ between base and head: a branch that
+  // moves them from CLAUDE.md to a committed .escapement.md, or commits one
+  // over the private file. Each side is read from its own source, so a move
+  // never reads as every setting dropped; a move is a policy change itself.
+  const baseSource = settingsSourceAt(opts.worktree, opts.base);
+  const headSource = settingsSourceAt(opts.worktree, opts.head);
+  const moved = baseSource !== headSource && (hasFactoryKey(baseRaw) || hasFactoryKey(headRaw));
+  const move = moved ? `moved from ${baseSource} to ${headSource}` : "";
+  const location = fileOfLabel(headSource);
   const change = settingsChange(baseRaw, headRaw);
   if (change) {
     const weakened = change.droppedChecks.length ? `; required-checks weakened: dropped ${change.droppedChecks.join(", ")}` : "";
-    items.push({ class: "execution_policy", location: SETTINGS_FILE, detail: `factory settings changed: ${change.changed.join(", ")}${weakened}` });
-    policyReasons.push(`execution policy: factory settings changed in ${SETTINGS_FILE} (${change.changed.join(", ")})${weakened}`);
+    const where = moved ? `; ${move}` : "";
+    items.push({ class: "execution_policy", location, detail: `factory settings changed: ${change.changed.join(", ")}${where}${weakened}` });
+    policyReasons.push(`execution policy: factory settings changed in ${location} (${change.changed.join(", ")})${where}${weakened}`);
+  } else if (moved) {
+    const detail = `factory settings ${move} (values unchanged)`;
+    items.push({ class: "execution_policy", location, detail });
+    policyReasons.push(`execution policy: ${detail}`);
   }
 
   const count = (c: ChangeClass) => items.filter((i) => i.class === c).length;

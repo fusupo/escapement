@@ -40,7 +40,7 @@ The `setup-work` skill automatically:
    - Questions/blockers flagged upfront
 4. Creates feature branch: `{issue_number}-{description}`
 
-On projects set up for the factory (required checks configured in `## Escapement Settings`), it also checks readiness, proposes a risk tier and adds a Validation Contract to the scratchpad. A fresh-context `plan-critic` then checks the plan and contract once; the planner answers its findings, and any it rejects that matter are shown to you with both positions at approval (`## Plan Critique` in the scratchpad). Plan approval then offers **Approve + authorize run**, which checks out the branch and starts and approves a factory run for that contract (see [FACTORY_CLI.md](FACTORY_CLI.md)). Plain approval works as before.
+On projects set up for the factory (required checks configured in `## Escapement Settings`, in `.escapement.md` or CLAUDE.md), it also checks readiness, proposes a risk tier and adds a Validation Contract to the scratchpad. A fresh-context `plan-critic` then checks the plan and contract once; the planner answers its findings, and any it rejects that matter are shown to you with both positions at approval (`## Plan Critique` in the scratchpad). Plan approval then offers **Approve + authorize run**, which checks out the branch and starts and approves a factory run for that contract (see [FACTORY_CLI.md](FACTORY_CLI.md)). Plain approval works as before.
 
 **Output:**
 - `SCRATCHPAD_42.md` - Your implementation roadmap
@@ -282,7 +282,7 @@ Escapement is a Claude Code plugin: install it once (see the README's [Installat
 
 **How it works:**
 - Skills detect current git repo
-- Read that project's CLAUDE.md for settings
+- Read that project's Escapement Settings from `.escapement.md` at its root (committed, or private and untracked in the main checkout), else from its CLAUDE.md (#133), and its conventions from CLAUDE.md
 - Apply project-specific conventions automatically
 - Each project maintains its own workflow state
 

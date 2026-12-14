@@ -22,7 +22,7 @@ Save development artifacts (ad hoc scripts, research notes, scratch files, debug
 
 This is for things that are useful but shouldn't be committed: one-off migration scripts, debug helpers, API exploration scripts, research notes, design alternatives, etc.
 
-**Requires context-path** to be configured in the project's CLAUDE.md. If not configured, the skill will offer to set it up.
+**Requires context-path** to be configured in the project's Escapement Settings: `.escapement.md` at the repository root, or CLAUDE.md when there is no `.escapement.md`. If not configured, the skill will offer to set it up.
 
 ## Natural Language Triggers
 
@@ -40,11 +40,11 @@ This skill activates when the user says things like:
 
 ### Phase 1: Resolve Context Path
 
-1. **Read CLAUDE.md** for `context-path` setting:
+1. **Read the `context-path` setting** (from `.escapement.md`, else CLAUDE.md):
    ```bash
    CONTEXT_PATH=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/get-context-path.sh" --absolute)
    ```
-   With `--absolute` it reads the main checkout's CLAUDE.md and prints an absolute path resolved from the main checkout, so every worktree of the repository, wherever it lives, gets the same directory: use the path as printed (#88). The parser reads only the `## Escapement Settings` section and ignores fenced code blocks, so documentation examples never match. Empty output means context-path is not configured. Don't grep or sed CLAUDE.md for the setting yourself (#57).
+   With `--absolute` it reads the main checkout's `.escapement.md`, or its CLAUDE.md when it has none (#133), and prints an absolute path resolved from the main checkout, so every worktree of the repository, wherever it lives, gets the same directory: use the path as printed (#88). The parser reads only the `## Escapement Settings` section and ignores fenced code blocks, so documentation examples never match. Empty output means context-path is not configured. Don't grep or sed `.escapement.md` or CLAUDE.md for the setting yourself (#57).
 
 2. **If context-path NOT configured:**
    ```
@@ -62,15 +62,19 @@ This skill activates when the user says things like:
 
    If user chooses to set up:
    - Create the directory
-   - **Suggest** (but don't auto-edit) adding to CLAUDE.md:
+   - **Suggest** (but don't auto-edit) adding it to `.escapement.md` at the repository root, the project's Escapement Settings file (#133). If the project has no `.escapement.md` and keeps its settings in CLAUDE.md, suggest CLAUDE.md instead: once `.escapement.md` exists, CLAUDE.md's section is ignored.
      ```
-     Add this to your CLAUDE.md. If it already has an
-     "## Escapement Settings" section, add only the context-path line there;
-     the setting is read from the first such section only:
+     Add this to .escapement.md at the repository root (create it if needed).
+     If it already has an "## Escapement Settings" section, add only the
+     context-path line there; the setting is read from the first such
+     section only:
 
      ## Escapement Settings
 
      - **context-path**: ../{project-name}-ctx
+
+     To keep the file out of git, list it in .git/info/exclude
+     (factory.sh exclude /.escapement.md) rather than .gitignore.
      ```
 
 3. **If context-path configured:**
@@ -239,7 +243,7 @@ File already exists: {path}
 - Session log hook -- writes to the same context directory structure
 
 **Reads from:**
-- CLAUDE.md -- context-path setting
+- `.escapement.md`, else CLAUDE.md -- context-path setting
 - Git -- current branch, HEAD SHA
 
 ## Best Practices
@@ -258,10 +262,11 @@ File already exists: {path}
 
 ---
 
-**Version:** 1.0.2
-**Last Updated:** 2026-11-19
+**Version:** 1.1.0
+**Last Updated:** 2026-12-13
 **Maintained By:** Escapement
 **Changelog:**
+- v1.1.0: Context-path comes from `.escapement.md`, else CLAUDE.md (#133); the setup suggestion puts it in `.escapement.md`, kept out of git with `.git/info/exclude`
 - v1.0.2: Read context-path with `get-context-path.sh --absolute`, resolved from the main checkout, so artifacts land in the same context directory from any worktree (#88)
 - v1.0.1: Read context-path with scripts/get-context-path.sh, which ignores examples in fenced blocks and outside `## Escapement Settings` (#57)
 - v1.0.0: Initial skill for context-path artifact stashing

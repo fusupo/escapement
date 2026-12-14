@@ -60,7 +60,7 @@ Read the `context-path` setting with the shared parser:
 CONTEXT_PATH=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/get-context-path.sh" --absolute)
 ```
 
-With `--absolute` it reads the main checkout's CLAUDE.md and prints an absolute path resolved from the main checkout, so every worktree of the repository, wherever it lives, gets the same directory: use the path as printed (#88). It reads only the `## Escapement Settings` section and ignores fenced code blocks, so documentation examples never match. Empty output means context-path is not configured. Don't grep CLAUDE.md for the setting yourself (#57).
+With `--absolute` it reads the main checkout's `.escapement.md`, or its CLAUDE.md when it has none (#133), and prints an absolute path resolved from the main checkout, so every worktree of the repository, wherever it lives, gets the same directory: use the path as printed (#88). It reads only the `## Escapement Settings` section and ignores fenced code blocks, so documentation examples never match. Empty output means context-path is not configured. Don't grep `.escapement.md` or CLAUDE.md for the setting yourself (#57).
 
 There is one manifest database per user, shared by every project: work items record their repo, and dependencies can cross repos. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/manifest.sh" db-path` prints its location (`~/.local/share/escapement/manifest.db` by default). Don't pass `--data-dir` (#58).
 
@@ -541,10 +541,11 @@ If `manifest-cli.ts query` fails:
 
 ---
 
-**Version:** 1.0.5
-**Last Updated:** 2026-11-19
+**Version:** 1.1.0
+**Last Updated:** 2026-12-13
 **Maintained By:** Escapement
 **Changelog:**
+- v1.1.0: Context-path comes from the main checkout's `.escapement.md`, else its CLAUDE.md (#133)
 - v1.0.5: Read context-path with `get-context-path.sh --absolute`, resolved from the main checkout, so the same context directory is used from any worktree (#88)
 - v1.0.4: Read the merged PR and its files with the GitHub MCP tools instead of the GitHub CLI (#80)
 - v1.0.3: The manifest database is one per-user file shared by all projects, found with `manifest.sh db-path` instead of under context-path (#58)

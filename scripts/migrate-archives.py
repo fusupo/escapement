@@ -9,7 +9,7 @@ Usage:
     python3 migrate-archives.py [--dry-run] [--source DIR] [--context-path DIR]
 
 Examples:
-    # Auto-detect context-path from the main checkout's CLAUDE.md, default source
+    # Auto-detect context-path from the main checkout's .escapement.md or CLAUDE.md, default source
     python3 scripts/migrate-archives.py --dry-run
 
     # Explicit paths
@@ -96,6 +96,58 @@ def parse_context_path(text, warn=lambda line: None):
     return value or None
 
 
+SETTING_RE = re.compile(r"^[ \t]*[-*][ \t]+\*\*[^*]+\*\*:")
+
+
+def has_escapement_settings(text):
+    """Whether the first "## Escapement Settings" section holds a setting.
+
+    Same section and fence rules as parse_context_path. Used to warn when a
+    CLAUDE.md section is ignored because .escapement.md wins (#133).
+    """
+    fence = ""
+    in_section = False
+    seen_section = False
+    for line in text.split("\n"):
+        line = line.removesuffix("\r")
+        if fence:
+            close = FENCE_CLOSE_RE.match(line)
+            if close and close.group(1)[0] == fence[0] and len(close.group(1)) >= len(fence):
+                fence = ""
+            continue
+        opening = FENCE_OPEN_RE.match(line)
+        if opening:
+            fence = opening.group(1)
+            continue
+        if HEADING_RE.match(line):
+            in_section = not seen_section and bool(SETTINGS_HEADING_RE.match(line))
+            seen_section = seen_section or in_section
+            continue
+        if in_section and SETTING_RE.match(line):
+            return True
+    return False
+
+
+def settings_file(directory):
+    """The settings file in `directory`: .escapement.md if it exists, else CLAUDE.md.
+
+    .escapement.md wins whole, even with no "## Escapement Settings" section,
+    tracked by git or not (#133); a CLAUDE.md section that still holds a
+    setting is then ignored, with a warning on stderr. CLAUDE.local.md is
+    never read. Same rule as scripts/get-context-path.sh.
+    """
+    escapement_md = directory / ".escapement.md"
+    claude_md = directory / "CLAUDE.md"
+    if escapement_md.exists():
+        if claude_md.exists() and has_escapement_settings(claude_md.read_text()):
+            print(
+                "warning: CLAUDE.md: Escapement Settings ignored because .escapement.md exists",
+                file=sys.stderr,
+            )
+        return escapement_md
+    return claude_md
+
+
 def strip_quotes(s):
     if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'`":
         return s[1:-1]
@@ -133,19 +185,23 @@ def main_checkout(project_root):
 
 
 def detect_context_path(project_root):
-    """Read context-path from the main checkout's CLAUDE.md, resolved against the main checkout."""
+    """Read context-path from the main checkout's settings file, resolved against the main checkout.
+
+    The settings file is the main checkout's .escapement.md if it has one,
+    else its CLAUDE.md (settings_file, #133).
+    """
     main = main_checkout(project_root)
-    claude_md = main / "CLAUDE.md"
-    if not claude_md.exists():
+    settings_md = settings_file(main)
+    if not settings_md.exists():
         return None
 
     def warn(lineno):
         print(
-            f'warning: {claude_md}:{lineno}: context-path outside "## Escapement Settings" is ignored',
+            f'warning: {settings_md}:{lineno}: context-path outside "## Escapement Settings" is ignored',
             file=sys.stderr,
         )
 
-    value = parse_context_path(claude_md.read_text(), warn)
+    value = parse_context_path(settings_md.read_text(), warn)
     if value is None:
         return None
     return (main / value).resolve()
@@ -417,7 +473,7 @@ def main():
     parser.add_argument(
         "--context-path",
         type=Path,
-        help="Target context-path directory (default: auto-detect from CLAUDE.md)",
+        help="Target context-path directory (default: auto-detect from .escapement.md or CLAUDE.md)",
     )
     parser.add_argument(
         "--project-root",
@@ -442,7 +498,7 @@ def main():
         context_path = detect_context_path(project_root)
         if context_path is None:
             print(
-                "Error: No context-path found in CLAUDE.md. "
+                "Error: No context-path found in .escapement.md or CLAUDE.md. "
                 "Use --context-path to specify explicitly.",
                 file=sys.stderr,
             )

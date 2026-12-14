@@ -414,7 +414,7 @@ After the last task:
    - `fail` or `error`: the runner has already decided what follows (validate-work reports the run state and reason):
      - run `implementing`: the fix loop goes again. Ask `factory authorization` again and go back to step A with its `fix`. Each loop is a new attempt; the runner stops it at `max-attempts`, the deadline, or the same failure twice.
      - run `escalated`: the runner stopped it for a human (an environment error, the attempts used up, the deadline, a refused sign-off or unjustified assertion, or a stuck failure). Step D, with the report's blocking findings and the run's reason.
-   - `blocked`: when it is `dirty_tree` caused by your own uncommitted work, commit it and invoke validate-work once more. Anything else: escalate (step D).
+   - `blocked`: when it is `dirty_tree` caused by your own uncommitted work, commit it and invoke validate-work once more. When it is `settings_changed`, the project's private settings (an untracked `.escapement.md` in the main checkout) changed after approval, and settings are fixed at approval (#133): don't escalate, since an escalated run can't be resumed for this. Notify (step E) and stop, asking the operator to re-run `factory approve '{run_id}' --contract '{artifact_dir}/contract.json'` to accept the new settings (or to put the old ones back); then resume do-work. Anything else: escalate (step D).
    - A runner crash inside validation is validate-work's to recover (it resumes and carries on); don't escalate for one. If the session itself was interrupted, re-entering do-work routes through Phase 0.5's `next` and continues.
 
 ### C. Open the PR
@@ -425,6 +425,7 @@ If `factory pr` fails, route on its code:
 - **No JSON, or exit status 128 or more:** the runner died mid-step, possibly after GitHub created the PR. Run the same `factory pr` command again: its lookup finds that PR and records it (`action: recovered`). Then route on that result as here.
 - **`gh_failed`, `push_failed`:** possibly transient, and GitHub may have acted before the failure. Run the same `factory pr` command once more: it finds a PR an earlier call created instead of opening a second one. If it fails again, notify (step E) and stop *without* escalating; the run stays `validated`, and create-pr can be run again later.
 - **`no_agent_token`, `agent_env_permissions`, `gh_missing`, `lock_timeout`:** setup, not the run. Notify with the fix and stop without escalating.
+- **`settings_changed`:** the private settings changed since approval (#133). Stop without escalating and ask the operator to re-run `factory approve '{run_id}' --contract '{artifact_dir}/contract.json'`, which records the new settings, then run create-pr again.
 - **Anything else** (`head_moved`, `pr_conflict`, `pr_not_open`, `contract_mismatch`, `not_validated`, `run_deadline`): escalate (step D).
 
 ### D. Escalate and stop
@@ -538,10 +539,11 @@ Under an authorized run, `factory authorization` has already matched the branch,
 
 ---
 
-**Version:** 1.7.0
-**Last Updated:** 2026-11-19
+**Version:** 1.8.0
+**Last Updated:** 2026-12-13
 **Maintained By:** Escapement
 **Changelog:**
+- v1.8.0: `settings_changed` (the private `.escapement.md` changed after approval, #133) stops the run without escalating and asks the operator to re-run `factory approve` with the same contract, from validation or from `factory pr`
 - v1.7.0: The push reminder runs `factory.sh --check` first and falls back to the operator's push when the runner isn't installed; a `not_github` fallback names its cause from `.error.detail.cause` (`origin_host` or `push_url` with the resolved URL) (#87)
 - v1.6.0: A run with a PR can now continue (#97): an escalated run with a PR (a failed manual check, a failed attempt after a re-entry) offers "fix it and continue", and **Back to an open PR** takes a `pr_open` run back for a review finding or an operator request (`--trigger`), matched or past its deadline; the fix lands on the same PR, which is validated and refreshed again
 - v1.5.0: The notification for an opened or refreshed PR carries the gate's recommendation (`Gate: auto_merge | ping` and its reasons, from `.result.gate`), whatever it is; the gate is report-only and do-work never merges (#110)

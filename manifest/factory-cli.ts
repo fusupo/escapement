@@ -99,7 +99,8 @@ Commands:
   check [--contract <file>]     Readiness: is the contract valid and runnable in
                                 this project? Prints ready or needs_human with
                                 questions (no run needed). Without --contract,
-                                checks only the project's settings
+                                checks only the project's settings, from
+                                .escapement.md if it has one, else CLAUDE.md
   check-critique <file> [--final]
                                 Check a plan critique (- reads stdin) against
                                 critique.schema.json and its rules (no run
@@ -471,7 +472,13 @@ async function dispatch(db: Database, command: string, p: Parsed, json: boolean)
         budgetMs: duration(db, p, "--run-budget", runId, (s) => s.runBudgetMs),
         owner,
       });
-      const what = !r.changed ? "already approved with this contract" : r.superseded ? "re-approved (previous contract superseded)" : "approved";
+      const what = r.settings_rebased
+        ? "already approved with this contract; recorded the current settings as the baseline"
+        : !r.changed
+          ? "already approved with this contract"
+          : r.superseded
+            ? "re-approved (previous contract superseded)"
+            : "approved";
       return {
         result: { ...r, authorization: { ...r.authorization, authorizes: JSON.parse(r.authorization.authorizes_json) } },
         text: `${r.run.run_id} ${what}\n  state:    ${r.run.state}\n  contract: ${r.authorization.contract_digest}\n  deadline: ${r.run.deadline_at}`,

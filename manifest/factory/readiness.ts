@@ -30,6 +30,10 @@ export type Readiness = {
   settings_digest: string;
   /** The project's `browser-tests` setting, for planning UI criteria as browser-test evidence (#104); null when it sets none. */
   browser_tests: BrowserTestTool | null;
+  /** Where the settings came from (#133): `.escapement.md`, `.escapement.md (untracked, main checkout)` or `CLAUDE.md`. */
+  settings_source?: string;
+  /** What was found but not read (an ignored CLAUDE.md section, an untracked copy), each in words. */
+  settings_ignored?: string[];
 };
 
 type CriterionLike = { id?: unknown };
@@ -62,8 +66,8 @@ function contractQuestion(error: string, data: unknown): ReadinessQuestion {
 }
 
 /**
- * Check a contract against the project in `projectDir` (its CLAUDE.md
- * settings). `contractText` is the file's content, or null if unreadable.
+ * Check a contract against the project in `projectDir` (its settings, from
+ * `.escapement.md` or CLAUDE.md: settings-source.ts). `contractText` is the file's content, or null if unreadable.
  * Without a contract (`undefined`), only the settings are checked: a host
  * can ask whether the project is set up for the factory before planning.
  */
@@ -136,6 +140,8 @@ export function checkReadiness(opts: { contractText?: string | null; source: str
     target_ref: settings.baseBranch ?? defaultTargetRef(opts.projectDir),
     settings_digest: loaded.digest,
     browser_tests: settings.browserTests,
+    settings_source: loaded.label,
+    settings_ignored: loaded.ignored,
   };
 
   // The output is a published document; keep it honest.
@@ -152,5 +158,6 @@ export function readinessText(r: Readiness): string {
     ...(r.tier ? [`  tier: ${r.tier.tier}${r.tier.reasons.length ? ` (${r.tier.reasons.join("; ")})` : ""}`] : []),
     `  required checks: ${r.required_checks.map((c) => `${c.name}=${c.command ?? "(not configured)"}`).join(", ") || "none"}`,
     ...(r.browser_tests ? [`  browser tests: ${r.browser_tests}`] : []),
+    ...(r.settings_source ? [`  settings: ${r.settings_source}${r.settings_ignored?.length ? ` (ignored: ${r.settings_ignored.join("; ")})` : ""}`] : []),
   ].join("\n");
 }

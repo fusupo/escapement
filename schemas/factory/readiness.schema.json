@@ -54,6 +54,16 @@
     "browser_tests": {
       "description": "The project's browser-tests setting: the browser test tool its verify runs, so planning writes UI criteria as browser-test evidence (#104). Null when the project sets none.",
       "enum": ["playwright", null]
+    },
+    "settings_source": {
+      "description": "Where the project's Escapement Settings came from (#133): '.escapement.md' (committed), '.escapement.md (untracked, main checkout)' (private), '.escapement.md (untracked)' (outside git), or 'CLAUDE.md'.",
+      "type": "string",
+      "minLength": 1
+    },
+    "settings_ignored": {
+      "description": "What was found but not read, each in words: CLAUDE.md's section when .escapement.md wins, an untracked .escapement.md in the main checkout when a committed one wins, or an untracked .escapement.md inside a linked run worktree.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
     }
   },
   "if": { "properties": { "status": { "const": "ready" } } },

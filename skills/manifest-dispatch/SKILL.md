@@ -47,7 +47,7 @@ Read the `context-path` setting with the shared parser:
 CONTEXT_PATH=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/get-context-path.sh" --absolute)
 ```
 
-With `--absolute` it reads the main checkout's CLAUDE.md and prints an absolute path resolved from the main checkout, so every worktree of the repository, wherever it lives, gets the same directory: use the path as printed (#88). It reads only the `## Escapement Settings` section and ignores fenced code blocks, so documentation examples never match. Empty output means context-path is not configured. Don't grep CLAUDE.md for the setting yourself (#57).
+With `--absolute` it reads the main checkout's `.escapement.md`, or its CLAUDE.md when it has none (#133), and prints an absolute path resolved from the main checkout, so every worktree of the repository, wherever it lives, gets the same directory: use the path as printed (#88). It reads only the `## Escapement Settings` section and ignores fenced code blocks, so documentation examples never match. Empty output means context-path is not configured. Don't grep `.escapement.md` or CLAUDE.md for the setting yourself (#57).
 
 ### 0.2 Verify manifest CLI
 
@@ -171,7 +171,7 @@ Example for `m#42` named "Fix login flow" in repo `fusupo/escapement`:
 - Worktree: `~/.local/share/escapement/worktrees/fusupo-escapement/42-fix-login-flow`
 - Branch: `42-fix-login-flow`
 
-A worktree there finds the project's context directory just as the main checkout does: the skills read context-path with `get-context-path.sh --absolute`, which resolves it from the main checkout.
+A worktree there finds the project's context directory just as the main checkout does: the skills read context-path with `get-context-path.sh --absolute`, which reads the main checkout's `.escapement.md` (or its CLAUDE.md) and resolves the path from there, so a private, untracked `.escapement.md` reaches every worktree too.
 
 ### 3.2 Create worktree
 
@@ -521,10 +521,11 @@ You can manually start work:
 
 ---
 
-**Version:** 1.1.0
-**Last Updated:** 2026-11-19
+**Version:** 1.2.0
+**Last Updated:** 2026-12-13
 **Maintained By:** Escapement
 **Changelog:**
+- v1.2.0: Context-path comes from the main checkout's `.escapement.md`, else its CLAUDE.md, so a private settings file reaches every dispatched worktree (#133)
 - v1.1.0: Create worktrees with `scripts/worktree.sh` in its default per-user location, `${XDG_DATA_HOME:-~/.local/share}/escapement/worktrees/{owner}-{repo}/{branch-name}`, instead of next to the repository; read context-path with `get-context-path.sh --absolute` (#88)
 - v1.0.3: Fetch the issue body with the GitHub MCP tools (`issue_read`), now listed in its tools (#80)
 - v1.0.2: Run the manifest CLI through scripts/manifest.sh from the plugin root, so it works from any project directory (#67)

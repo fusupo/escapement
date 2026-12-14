@@ -1,7 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { parseEscapementSettings } from "../init.ts";
+import { settingsSource, settingsFromSource, type SettingsKind } from "./settings-source.ts";
 import { FactoryError, parseDuration } from "./util.ts";
 
 /**
@@ -219,16 +218,27 @@ export type LoadedSettings = {
   settings: FactorySettings;
   errors: SettingsError[];
   digest: string;
-  /** The CLAUDE.md read, or null when the project has none. */
+  /** The file read (`.escapement.md` or CLAUDE.md), or null when the project has none. */
   source: string | null;
+  /** Which source applied (settings-source.ts, #133). */
+  kind: SettingsKind;
+  /** The source's name: `.escapement.md`, `.escapement.md (untracked, main checkout)` or `CLAUDE.md`. */
+  label: string;
+  /** What was found but not read, each in words. */
+  ignored: string[];
 };
 
-/** Read and parse the factory settings from `{dir}/CLAUDE.md`, collecting errors. */
+/**
+ * Read and parse the factory settings for the working copy at `dir`, from
+ * the source that applies (a committed `.escapement.md`, the main
+ * checkout's private one, else CLAUDE.md: settings-source.ts), collecting
+ * errors.
+ */
 export function readSettings(dir: string): LoadedSettings {
-  const file = join(dir, "CLAUDE.md");
-  const raw = existsSync(file) ? parseEscapementSettings(readFileSync(file, "utf-8")) : new Map<string, string>();
+  const src = settingsSource(dir);
+  const raw = settingsFromSource(src);
   const { settings, errors } = parseFactorySettings(raw);
-  return { settings, errors, digest: settingsDigest(raw), source: existsSync(file) ? file : null };
+  return { settings, errors, digest: settingsDigest(raw), source: src.path, kind: src.kind, label: src.label, ignored: src.ignored };
 }
 
 /** Like readSettings, but invalid settings are an error (`bad_setting`). */

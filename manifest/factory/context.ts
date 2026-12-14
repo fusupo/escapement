@@ -92,8 +92,9 @@ export function projectContext(projectRoot: string | undefined, cwd: string = pr
 
 /**
  * The context directory of the repository that holds `worktreePath`, as an
- * absolute path, or null when its main checkout's CLAUDE.md sets no
- * context-path. The setting is read from the main checkout's CLAUDE.md and
+ * absolute path, or null when its main checkout sets no context-path. The
+ * setting is read from the main checkout's `.escapement.md` if it has one
+ * (tracked or not), else its CLAUDE.md (#133), and
  * resolved against the main checkout, never the worktree, so every worktree
  * finds the same directory wherever it lives (#88). Outside git the
  * directory itself stands in for the main checkout.
@@ -107,8 +108,11 @@ export function resolveContextPath(worktreePath: string): string | null {
   } catch {
     mainRoot = worktreePath;
   }
-  const claudeMd = join(mainRoot, "CLAUDE.md");
-  const contextPath = existsSync(claudeMd) ? parseContextPath(readFileSync(claudeMd, "utf-8")) : null;
+  // The main checkout's .escapement.md, tracked or not, wins whole over its
+  // CLAUDE.md (#133; settings-source.ts has the full rule for runs).
+  const escapementMd = join(mainRoot, ".escapement.md");
+  const file = existsSync(escapementMd) ? escapementMd : join(mainRoot, "CLAUDE.md");
+  const contextPath = existsSync(file) ? parseContextPath(readFileSync(file, "utf-8")) : null;
   return contextPath ? resolve(mainRoot, contextPath) : null;
 }
 
