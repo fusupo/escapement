@@ -10,7 +10,7 @@
  * JSON may decide which project it reads.
  */
 import { spawnSync } from "node:child_process";
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assert, cleanup, sh, tempDir } from "./factory/testkit.ts";
@@ -420,6 +420,218 @@ function size() {
   );
 }
 
+/** The refusal line for a lore found at `lore` in `folder` (#136). */
+const refusal = (lore: string, folder: string) => `Project lore not loaded: ${lore} links to a file outside ${folder}.\n`;
+
+/**
+ * Exit 0, nothing on stderr, exactly one line on stdout that is a refusal,
+ * and nothing of the outside file: neither its text nor its path.
+ */
+const refused = (r: Result, secretText: string, secretPath: string) =>
+  r.status === 0 &&
+  r.stderr === "" &&
+  r.stdout.startsWith("Project lore not loaded: ") &&
+  r.stdout.endsWith("\n") &&
+  r.stdout.split("\n").length === 2 &&
+  !r.stdout.includes(secretText) &&
+  !r.stdout.includes(secretPath) &&
+  !/Read that file now/.test(r.stdout);
+
+/** A private file outside every project folder, like an agent token. */
+function secret(text = "ESCAPEMENT_AGENT_GH_TOKEN=ghp_notarealtoken123") {
+  const dir = realpathSync(tempDir("lore-secret-"));
+  const path = join(dir, "agent.env");
+  writeFileSync(path, text + "\n");
+  return { dir, path, text };
+}
+
+/** A repository with a context directory {parent}/{name}, returned as `ctx`. */
+function withCtx(name: string) {
+  const r = repo(settings(`../${name}`));
+  const ctx = join(r.parent, name);
+  mkdirSync(ctx);
+  return { ...r, ctx, lore: join(ctx, "PROJECT_LORE.md") };
+}
+
+function symlinks() {
+  console.log("\nSymlinked lore files (#136)\n");
+
+  // AC-1: links that leave the folder.
+  {
+    const s = secret();
+    const p = withCtx("s1-ctx");
+    symlinkSync(s.path, p.lore);
+    assert(
+      [p.main, p.wt].map((d) => hook(start(d))).every((r) => refused(r, s.text, s.path)),
+      "lore-hook: a PROJECT_LORE.md symlinked to a file outside the context directory is refused with one line, and neither the target's text nor its path appears",
+    );
+  }
+  {
+    const s = secret();
+    const plain = repo("# Project\n\nNo settings here.\n");
+    symlinkSync(s.path, join(plain.main, "PROJECT_LORE.md"));
+    assert(
+      [plain.main, plain.wt, join(plain.wt, "sub")].map((d) => hook(start(d))).every((r) => refused(r, s.text, s.path)),
+      "lore-hook: a PROJECT_LORE.md symlinked to a file outside the main checkout, without a context-path, is refused the same way",
+    );
+  }
+  {
+    const s = secret("- " + "z".repeat(LIMIT + 500));
+    const p = withCtx("s3-ctx");
+    symlinkSync(s.path, p.lore);
+    const r = hook(start(p.wt));
+    assert(
+      refused(r, "zzzz", s.path) && !r.stdout.includes(s.dir),
+      "lore-hook: a symlink to a file outside that is longer than the inline limit gets the same one-line refusal, never the path form",
+    );
+  }
+  {
+    const p = withCtx("pc");
+    const evil = join(p.parent, "pc-evil");
+    mkdirSync(evil);
+    const evilFile = join(evil, "lore.md");
+    writeFileSync(evilFile, "- Sibling secret\n");
+    symlinkSync(evilFile, p.lore);
+    assert(
+      refused(hook(start(p.wt)), "Sibling secret", evilFile),
+      "lore-hook: a symlink into a sibling directory whose name starts with the folder's name is refused",
+    );
+  }
+  {
+    const s = secret();
+    const p = withCtx("s5-ctx");
+    symlinkSync(s.path, join(p.ctx, "hop2.md"));
+    symlinkSync("hop2.md", join(p.ctx, "hop1.md"));
+    symlinkSync("hop1.md", p.lore);
+    assert(
+      refused(hook(start(p.wt)), s.text, s.path),
+      "lore-hook: a chain of symlinks whose last link leaves the folder is refused",
+    );
+  }
+  {
+    // Through a directory symlink inside the folder, and with a relative
+    // ../ target: both look inside from the link text alone.
+    const s = secret();
+    const viaDir = withCtx("s6a-ctx");
+    symlinkSync(s.dir, join(viaDir.ctx, "sub"));
+    symlinkSync("sub/agent.env", viaDir.lore);
+    const viaDirR = hook(start(viaDir.wt));
+
+    const up = withCtx("s6b-ctx");
+    const upSecret = join(up.parent, "secret.md");
+    writeFileSync(upSecret, "- Up-one secret\n");
+    symlinkSync("../secret.md", up.lore);
+    const upR = hook(start(up.wt));
+
+    const upViaDir = withCtx("s6c-ctx");
+    const deep = join(s.dir, "deep");
+    mkdirSync(deep);
+    symlinkSync(deep, join(upViaDir.ctx, "d"));
+    symlinkSync("d/../agent.env", upViaDir.lore);
+    const upViaDirR = hook(start(upViaDir.wt));
+    assert(
+      refused(viaDirR, s.text, s.path) &&
+        refused(upR, "Up-one secret", upSecret) &&
+        refused(upViaDirR, s.text, s.path),
+      "lore-hook: a symlink that leaves the folder through a directory symlink inside it, or with a relative ../ target, is refused with one line, and neither the target's text nor its path appears",
+    );
+  }
+
+  // AC-2: the refusal line, and dangling links.
+  {
+    const s = secret();
+    const p = withCtx("r-ctx");
+    symlinkSync(s.path, p.lore);
+    const want = refusal(p.lore, p.ctx);
+    const plain = repo("# Project\n");
+    symlinkSync(s.path, join(plain.main, "PROJECT_LORE.md"));
+    const wantRoot = refusal(join(plain.main, "PROJECT_LORE.md"), plain.main);
+    const outs = [hook(start(p.main)), hook(start(p.wt)), hook(start(join(p.wt, "sub")))];
+    const rootOuts = [hook(start(plain.main)), hook(start(plain.wt))];
+    assert(
+      outs.every((r) => r.status === 0 && r.stderr === "" && r.stdout === want) &&
+        rootOuts.every((r) => r.status === 0 && r.stderr === "" && r.stdout === wantRoot),
+      "lore-hook: a refusal is one line on stdout naming the lore and its folder, exit 0, nothing on stderr, from a worktree too",
+    );
+  }
+  {
+    const inside = withCtx("d1-ctx");
+    symlinkSync("missing.md", inside.lore);
+    const nowhere = withCtx("d2-ctx");
+    symlinkSync(join(unrelated, "no", "such", "dir", "lore.md"), nowhere.lore);
+    const s = secret();
+    const outside = withCtx("d3-ctx");
+    const gone = join(s.dir, "missing.env");
+    symlinkSync(gone, outside.lore);
+    const outR = hook(start(outside.wt));
+    assert(
+      quiet(hook(start(inside.wt))) &&
+        quiet(hook(start(nowhere.wt))) &&
+        outR.status === 0 &&
+        outR.stderr === "" &&
+        outR.stdout === refusal(outside.lore, outside.ctx),
+      "lore-hook: a dangling symlink inside the folder, or one into a directory that does not exist, prints nothing, and a dangling one into an existing directory outside gets the one-line refusal, exit 0, no stderr",
+    );
+  }
+
+  // AC-3: lore that really is inside its folder still loads.
+  {
+    const r = repo(settings("../linked-ctx"));
+    const real = join(realpathSync(tempDir("lore-realctx-")), "real-ctx");
+    mkdirSync(real);
+    const text = "- Lore in a symlinked context directory — *why: #6*\n";
+    writeFileSync(join(real, "PROJECT_LORE.md"), text);
+    symlinkSync(real, join(r.parent, "linked-ctx"));
+    assert(
+      [r.main, r.wt].map((d) => hook(start(d))).every((o) => gives(o, text)),
+      "lore-hook: a context-path that is itself a symlinked directory still gives its lore",
+    );
+  }
+  {
+    const p = withCtx("in-ctx");
+    const text = "- Lore kept under another name — *why: #7*\n";
+    writeFileSync(join(p.ctx, "lore-file.md"), text);
+    symlinkSync("lore-file.md", p.lore);
+    const plain = repo("# Project\n");
+    mkdirSync(join(plain.main, "docs"));
+    writeFileSync(join(plain.main, "docs", "lore.md"), text);
+    symlinkSync("docs/lore.md", join(plain.main, "PROJECT_LORE.md"));
+    assert(
+      gives(hook(start(p.wt)), text) && gives(hook(start(plain.wt)), text),
+      "lore-hook: a PROJECT_LORE.md symlinked to another file in the same directory is inlined",
+    );
+  }
+  {
+    const p = withCtx("chain-ctx");
+    const text = "- Lore at the end of a chain — *why: #8*\n";
+    mkdirSync(join(p.ctx, "notes"));
+    writeFileSync(join(p.ctx, "notes", "b.md"), text);
+    symlinkSync("notes", join(p.ctx, "n"));
+    symlinkSync("n/b.md", join(p.ctx, "a.md"));
+    symlinkSync("a.md", p.lore);
+    assert(
+      gives(hook(start(p.wt)), text),
+      "lore-hook: a chain of symlinks that ends inside the folder is loaded",
+    );
+  }
+  {
+    const p = withCtx("long-ctx");
+    const real = join(p.ctx, "big.md");
+    writeFileSync(real, "- " + "q".repeat(LIMIT) + "\n");
+    symlinkSync("big.md", p.lore);
+    const r = hook(start(p.wt));
+    assert(
+      r.status === 0 &&
+        r.stderr === "" &&
+        r.stdout.includes(real) &&
+        !r.stdout.includes(p.lore) &&
+        !r.stdout.includes("qqqq") &&
+        /Read that file now, before doing anything else/.test(r.stdout),
+      "lore-hook: a long lore reached through an in-folder symlink gives the real path inside the folder in the path form, not the link's path",
+    );
+  }
+}
+
 try {
   contextPath();
   registration();
@@ -429,6 +641,7 @@ try {
   release();
   nothing();
   size();
+  symlinks();
   console.log("\nAll lore hook tests passed.");
 } finally {
   cleanup();

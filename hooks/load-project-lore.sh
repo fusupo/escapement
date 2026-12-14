@@ -25,6 +25,18 @@
 # that already holds the lore. clear and compact drop or summarize it, so the
 # lore comes again.
 #
+# The lore is added only when its real path is inside the folder it was
+# found in: the context directory, or the main checkout without a
+# context-path, both resolved physically (#136). A PROJECT_LORE.md that is a
+# symlink leaving that folder (directly, through a chain, through a directory
+# symlink inside it, or with a ../ target) could otherwise pull any file the
+# user can read, such as an agent token or an SSH key, into the session
+# without a prompt. Where the link leads is worked out from the link texts
+# and the folders alone (readlink, cd -P), so nothing of the target is read
+# before the decision. A refused lore gives one line naming the lore and its
+# folder, never the target. A link that can't be resolved (its target's
+# folder doesn't exist), or a dangling one inside the folder, prints nothing.
+#
 # The hook never fails a session: outside git, without git, without a lore
 # file, with an empty or unreadable one, or on any unexpected input it prints
 # nothing and exits 0, with nothing on stderr. jq is optional: it only reads
@@ -68,33 +80,75 @@ main_root() {
   (cd "$top" 2>/dev/null && pwd -P)
 }
 
+# The physical path that $1 names, following every symlink on the way:
+# each step resolves the directory part with cd -P (so `..` is taken after
+# directory links, as the kernel does) and follows a link in the last part
+# with readlink, which reads only the link text. The file finally named is
+# never opened or read. Fails when a directory on the way doesn't exist, or
+# after 40 links.
+real_path() {
+  local p="$1" dir base link hops=0
+  while :; do
+    dir="$(cd -P -- "$(dirname -- "$p")" 2>/dev/null && pwd -P)" || return 1
+    [[ -n "$dir" ]] || return 1
+    base="$(basename -- "$p")"
+    if [[ "$dir" == "/" ]]; then p="/$base"; else p="$dir/$base"; fi
+    if [[ ! -L "$p" ]]; then
+      printf '%s\n' "$p"
+      return 0
+    fi
+    hops=$((hops + 1))
+    (( hops <= 40 )) || return 1
+    link="$(readlink -- "$p" 2>/dev/null)" || return 1
+    [[ -n "$link" ]] || return 1
+    case "$link" in
+      /*) p="$link" ;;
+      *) p="$dir/$link" ;;
+    esac
+  done
+}
+
 plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)" || exit 0
 ctx="$(cd "$cwd" 2>/dev/null && bash "$plugin_root/scripts/get-context-path.sh" --absolute 2>/dev/null)" || ctx=""
 if [[ -n "$ctx" ]]; then
   lore="$ctx/PROJECT_LORE.md"
+  folder="$(cd -P -- "$ctx" 2>/dev/null && pwd -P)" || exit 0
 else
   root="$(main_root "$cwd")" || exit 0
   [[ -n "$root" ]] || exit 0
   lore="$root/PROJECT_LORE.md"
+  folder="$root"
+fi
+[[ -n "$folder" ]] || exit 0
+
+# The link itself first: nothing about the target is asked before the
+# containment check below.
+[[ -L "$lore" || -e "$lore" ]] || exit 0
+real="$(real_path "$lore")" || exit 0
+[[ -n "$real" ]] || exit 0
+if [[ "$real" != "$folder"/* ]]; then
+  printf 'Project lore not loaded: %s links to a file outside %s.\n' "$lore" "$folder"
+  exit 0
 fi
 
-[[ -f "$lore" && -r "$lore" ]] || exit 0
-grep -q '[^[:space:]]' "$lore" 2>/dev/null || exit 0
+# From here on only $real, inside the folder, is touched.
+[[ -f "$real" && -r "$real" ]] || exit 0
+grep -q '[^[:space:]]' "$real" 2>/dev/null || exit 0
 
 # Characters, not bytes. Where the UTF-8 locale is missing wc counts bytes,
 # which is never fewer, so the fallback only ever errs toward the path form.
-chars="$( (LC_ALL=C.UTF-8 wc -m <"$lore") 2>/dev/null)"
+chars="$( (LC_ALL=C.UTF-8 wc -m <"$real") 2>/dev/null)"
 chars="${chars//[^0-9]/}"
 if [[ -z "$chars" ]]; then
-  chars="$(wc -c <"$lore" 2>/dev/null)"
+  chars="$(wc -c <"$real" 2>/dev/null)"
   chars="${chars//[^0-9]/}"
 fi
 [[ -n "$chars" ]] || exit 0
 
 if (( chars <= LIMIT )); then
-  body="$(cat -- "$lore" 2>/dev/null)" || exit 0
+  body="$(cat -- "$real" 2>/dev/null)" || exit 0
   printf '# Project lore\n\nThis is the project'\''s PROJECT_LORE.md (%s), loaded by Escapement at session start.\n\n%s\n' "$lore" "$body"
 else
-  printf 'Project lore: this project keeps its rules and gotchas in %s (%s characters, too long to add here). Read that file now, before doing anything else.\n' "$lore" "$chars"
+  printf 'Project lore: this project keeps its rules and gotchas in %s (%s characters, too long to add here). Read that file now, before doing anything else.\n' "$real" "$chars"
 fi
 exit 0
