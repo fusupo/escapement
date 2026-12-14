@@ -294,7 +294,15 @@ Like the reviewer, the agent is a thin wrapper over `prompts/factory/plan-critic
 
 ## Escapement Settings
 
-A project configures Escapement in a `## Escapement Settings` section of its `CLAUDE.md`. Only the first such section is read, and fenced code blocks are ignored, so examples like the ones below never match. Every key is optional.
+A project configures Escapement in a `## Escapement Settings` section of `.escapement.md` at its repository root, or of its `CLAUDE.md` (#133). Only the first such section is read, and fenced code blocks are ignored, so examples like the ones below never match. Every key is optional.
+
+**Which file.** The file is chosen whole, never merged key by key. `.escapement.md` takes precedence over CLAUDE.md, even when it has no section, and `CLAUDE.local.md` is never read:
+
+1. **A committed `.escapement.md`** works the way CLAUDE.md always has: each worktree reads its own copy, and a branch that changes the factory keys is flagged as an execution-policy change.
+2. **A private `.escapement.md`** keeps the settings out of git and out of the public CLAUDE.md that every contributor's Claude Code loads. Put it in the **main checkout**, where every worktree finds it, and list it in `.git/info/exclude` (`bash scripts/factory.sh exclude /.escapement.md`) rather than `.gitignore`, which would itself be committed. For a factory run its settings are **fixed at approval**: if the file changes mid-run, validation and the PR are refused with `settings_changed` until you run `factory approve` again with the same contract.
+3. **Otherwise CLAUDE.md**, as before.
+
+`validation-files` matters only for a committed settings file: a private one never appears in a diff, which is why it is fixed at approval instead. `factory.sh check` names the file it read (`settings_source`) and anything it ignored.
 
 ```markdown
 ## Escapement Settings
@@ -327,7 +335,7 @@ A project configures Escapement in a `## Escapement Settings` section of its `CL
 | `gate-max-attempts` | The gate recommends auto-merge only for a run that passed within this many attempts | `1` |
 | `browser-tests` | The project's browser test tool (`playwright`), so planning writes UI criteria as browser-test evidence. See [Browser tests as evidence](docs/FACTORY_CLI.md#browser-tests-as-evidence) | none |
 
-The factory keys are read by the runner, which applies the same section and fence rules. See [FACTORY_CLI.md Settings](docs/FACTORY_CLI.md#settings) for value formats and glob rules. Escapement's own settings, at the end of its [CLAUDE.md](CLAUDE.md), make it a factory project too.
+The factory keys are read by the runner, which applies the same section, fence and file rules. See [FACTORY_CLI.md Settings](docs/FACTORY_CLI.md#settings) for value formats and glob rules. Escapement's own settings, at the end of its [CLAUDE.md](CLAUDE.md), make it a factory project too.
 
 ### Context Path
 
@@ -335,7 +343,7 @@ By default, development artifacts (session logs, archives) live inside your code
 
 - **`archive-work`** archives scratchpads and session logs to `{context-path}/{branch}/archive/` instead of `docs/dev/cc-archive/`, and keeps `{context-path}/INDEX.md`, a chronological table of all archived work across branches.
 - **`stash-artifact`** saves ad hoc scripts and notes to `{context-path}/{branch}/scripts/` or `{context-path}/{branch}/notes/`.
-- **Factory runs** keep their contract, logs, reports and verdicts in `{context-path}/{branch}/runs/{run_id}/`, read from the main checkout's `CLAUDE.md`.
+- **Factory runs** keep their contract, logs, reports and verdicts in `{context-path}/{branch}/runs/{run_id}/`, read from the main checkout's `.escapement.md`, else its `CLAUDE.md`.
 - **`setup-work`** reads `{context-path}/PROJECT_LORE.md` and related archives as context.
 
 The PreCompact hook always writes `SESSION_LOG_{N}.jsonl` to the project root, alongside the scratchpad, and `archive-work` moves the logs at archive time. The manifest database is never under context-path (see [Layer 3](#layer-3-the-manifest)).

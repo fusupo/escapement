@@ -122,7 +122,17 @@ Durations are written like `30s`, `15m`, `2h` or `1d`.
 
 ## Settings
 
-The runner reads the factory keys of `## Escapement Settings` (FACTORY_DESIGN.md §8) from the CLAUDE.md of the run's worktree, with the same section and fence rules as `context-path`. Every key is optional.
+The runner reads the factory keys of `## Escapement Settings` (FACTORY_DESIGN.md §8), with the same section and fence rules as `context-path`. Every key is optional.
+
+**Where the settings are read (#133).** The settings file is chosen whole, never merged key by key:
+
+1. **A committed `.escapement.md`** at the root of the run's worktree, tracked by git. It works the way CLAUDE.md always has: the worktree's own copy is read, and `validate` compares it at the merge base and HEAD.
+2. **Otherwise, a private `.escapement.md`**: untracked, in the **main checkout** (the parent of `git rev-parse --git-common-dir`), so every worktree of the repository sees the same file. Keep it out of git with `.git/info/exclude` (`factory.sh exclude /.escapement.md`, run in the main checkout) rather than `.gitignore`, which would itself be a committed file naming it. An untracked `.escapement.md` inside a linked run worktree is ignored.
+3. **Otherwise, CLAUDE.md** of the run's worktree, as before #133.
+
+When `.escapement.md` applies, CLAUDE.md's section is ignored, even when `.escapement.md` has no section at all. `CLAUDE.local.md` is never read. `check` names the file it read as `settings_source` (`.escapement.md`, `.escapement.md (untracked, main checkout)` or `CLAUDE.md`) and lists what it left out in `settings_ignored`.
+
+**Private settings are fixed at approval.** A private file has no git history, so a branch can't show it changing. `approve` records the settings in effect (their source and digest) on the authorization. If the private file is edited, created or deleted after approval, `validate` and `pr` are refused with `settings_changed` (blocked, no attempt used). To accept the new settings, run `approve` again with the same contract; or put the old settings back. A committed `.escapement.md` or CLAUDE.md is never refused this way: a branch that changes it is an execution-policy change instead (§4.6). For the same reason, `validation-files` matters only for a committed settings file: a private one can't appear in a diff.
 
 | Key | Value | Default |
 |---|---|---|
@@ -143,10 +153,10 @@ The runner reads the factory keys of `## Escapement Settings` (FACTORY_DESIGN.md
 | `browser-tests` | `playwright`: the project has browser tests, so setup-work, its planner and the plan critic plan UI criteria as browser-test evidence. `check` reports it; the runner does nothing else with it ([Browser tests as evidence](#browser-tests-as-evidence)) | none |
 
 - Settings are read when a command needs them, not copied per run. Their digest (factory keys only) is reported by `check` and goes into each report's `policy_version`. A branch that changes them is an execution-policy change (§4.6), so weakening them is visible to review.
-- A command reads settings only for a limit you didn't pass as a flag, so an invalid CLAUDE.md doesn't stop a command whose limits are all given. Otherwise invalid settings are a `bad_setting` error that names each key.
+- A command reads settings only for a limit you didn't pass as a flag, so an invalid settings file doesn't stop a command whose limits are all given. Otherwise invalid settings are a `bad_setting` error that names each key.
 - **Globs** follow `.gitignore`: `*` and `?` stay within a path segment, `**` spans segments, a pattern without a `/` matches at any depth (`package.json`), a pattern with one is anchored at the repository root (`src/auth/**`), and a trailing `/` means a directory.
 - **Risk tier.** A file matching `sensitive-paths`, or `validation-files` (an execution-policy change), makes a run `sensitive`; otherwise it is `standard`. A tier proposed in the contract is never lowered.
-- `validate` reads `sensitive-paths`, `validation-files` and `test-files` at both the merge base and HEAD and uses both, so a branch can't hide a change by editing the pattern that would catch it. The other settings come from HEAD.
+- `validate` reads `sensitive-paths`, `validation-files` and `test-files` at both the merge base and HEAD and uses both, so a branch can't hide a change by editing the pattern that would catch it. The other settings come from HEAD. At each revision the settings come from the file that applied there (a committed `.escapement.md`, else CLAUDE.md), so moving settings from one file to the other is a policy change too, even with the values unchanged.
 
 **Run IDs.** A run ID is the work item made path-safe, followed by `-r{n}`. For example, `#42` gives `#42-r1`, and `fusupo/escapement#42` gives `fusupo-escapement#42-r1`. The work item can be any external identifier.
 
@@ -162,8 +172,9 @@ The runner reads the factory keys of `## Escapement Settings` (FACTORY_DESIGN.md
 - The digest is the `sha256:` hash of the contract file's bytes.
 - The first approval sets `deadline_at` to `approved_at` plus `--run-budget`, and `max_attempts` to the worktree's `max-attempts` setting. Later approvals never move either, and the fix loop, `validate` and `continue` use the recorded budget, so a later commit to the branch's settings can't change it (#92). The one later change to `deadline_at` is `continue` on a run with a PR (#97), which sets a new deadline from the budget fixed here, or the operator's `--run-budget`.
 - Approving a different contract marks the active authorization `superseded` and issues a new one.
-- Approving the same contract again does nothing.
+- Approving the same contract again does nothing, unless the settings changed since the last approval (#133): then it records the current settings as the baseline (`settings_rebased: true`) and keeps the authorization, its approval time and the deadline. That is how private settings changed mid-run are accepted, in any open state.
 - A run can be approved while it is `planned`, `approved` or `implementing`.
+- Each approval records the settings in effect in the authorization's `baseline_json`: `{"settings": {"source", "private", "digest"}}`.
 
 **Authorization lifecycle:**
 - `active` → `revoked` by `revoke`
@@ -192,6 +203,7 @@ The first exec on an `approved` run moves it to `implementing`.
 | `run_deadline`, `run_halted`, `run_closed`, `not_authorized` | as for exec |
 | `attempt_open` | an earlier attempt is still running or awaiting review |
 | `bad_setting` | Escapement Settings are invalid |
+| `settings_changed` | the run's private settings (an untracked `.escapement.md` in the main checkout) changed since approval: edited, created or deleted. Run `approve` again with the same contract to accept them (#133) |
 | `contract_mismatch` | `{artifact_dir}/contract.json` is missing or no longer has the approved digest |
 | `not_configured` | a required check has no command, or the contract has test evidence and `verify` or `test-results` is unset |
 | `dirty_tree` | tracked changes or unignored untracked files (see the host obligation above) |
@@ -327,7 +339,7 @@ The commands in `verdict.record` and `runner.exec` carry `--data-dir` naming the
 
 Whether the criteria capture the intent, and whether scope and dependencies are clear, is the planner's judgment; it adds those questions in the same shape. `check` exits 0 for both `ready` and `needs_human`; read `status`.
 
-Without `--contract`, `check` reports only the settings: a required check with no command, or an invalid setting. There are no contract questions and no `tier`. Either way it reports `browser_tests`, the project's `browser-tests` setting (a `browser tests:` line in its text when set), for planning ([Browser tests as evidence](#browser-tests-as-evidence)). A host can run it before planning to see whether the project is set up for the factory at all; `setup-work` offers a run only when it is `ready`, and branches from its `target_ref`.
+Without `--contract`, `check` reports only the settings: a required check with no command, or an invalid setting. There are no contract questions and no `tier`. Either way it reports `settings_source` and `settings_ignored`, where the settings came from and what was left out (a `settings:` line in its text, [Settings](#settings)), and `browser_tests`, the project's `browser-tests` setting (a `browser tests:` line in its text when set), for planning ([Browser tests as evidence](#browser-tests-as-evidence)). A host can run it before planning to see whether the project is set up for the factory at all; `setup-work` offers a run only when it is `ready`, and branches from its `target_ref`.
 
 The manifest mirrors a readiness document into a work item with `manifest.sh readiness <owner/repo> <issue> <file|->`: `needs_human` sets `meta.needs_human` and `meta.readiness_questions`, so the item leaves the frontier, and `ready` clears them. It does nothing when the issue has no work item.
 
@@ -478,6 +490,7 @@ ESCAPEMENT_AGENT_EMAIL=agent@example.com      # optional
    - `contract.json` is the approved contract (`contract_mismatch`);
    - the current report, the latest complete attempt's highest revision, exists (`no_report`), is `pass` or `pending_manual` when creating (`not_validated`), and is for the approved contract (`stale_report`);
    - HEAD equals the report's `head_sha` and the tree is clean (`head_moved`: validate again).
+   - the private settings are the ones approved (`settings_changed`, #133), checked before the gate reads its limits from them.
 2. **Lookup.** `gh pr list --head {branch} --state open`, keeping PRs from the run's repository (a fork's PR with the same branch name is ignored). Two open PRs: `pr_conflict`. A recorded number that isn't the open PR: `pr_conflict`. A recorded PR that is no longer open: `pr_not_open`.
 3. **Gate (#110).** The runner works out the gate's recommendation for the current report (FACTORY_DESIGN.md §6.3): `auto_merge` only when every rule holds (actual tier `standard`; outcome `pass`; no modified assertions; no execution-policy changes; the report's head is HEAD; its contract is the authorized one; advisory findings within `gate-max-advisories`, not counting the `assertion:` and `policy:` ones; the diff from the report's merge base within `gate-max-diff-lines` and `gate-max-diff-files`; the run's attempts, interrupted ones included, within `gate-max-attempts`; and, for a run `continue` took back after its PR opened, rule `reentry`, which always fails: "re-entered after its PR opened", with the count, latest trigger and attempt, so a re-entered run is always `ping`, next to the `attempts` reason when it is over the limit, #97), otherwise `ping` with one reason per failed rule. A run never re-entered has the ten rules without `reentry`. A diff that can't be measured fails both diff rules. It is recorded on the run (`gate_recommendation`, `gate_reasons_json`, always the latest) and as a `gate` event, before anything is pushed. A result unchanged since the latest event, for the same attempt, report revision and head, adds no event. Each refresh works it out again from the current report, so once the manual checks resolve to `pass`, an earlier `ping` can become `auto_merge`. Report-only: nothing is ever merged.
 4. **Create or update.** With no open PR, creating needs `--title` (`usage`) and the deadline not passed (otherwise the run escalates: `run_deadline`). The runner pushes HEAD to `refs/heads/{branch}` and nothing else, never forced, then runs `gh pr create --base {target_ref} --head {branch}`, or updates the PR with `gh api -X PATCH repos/{repo}/pulls/{number}` (not `gh pr edit`, which also queries classic Projects and fails where they are deprecated). On a GitHub remote the push goes over https as the agent, whatever protocol `origin` uses; a local remote is pushed as configured. Project `pre-push` hooks still run.
@@ -786,7 +799,7 @@ Error codes:
 
 | kind | codes |
 |---|---|
-| `blocked` (exit 2) | from start `on_target_branch`; `run_deadline`, `not_authorized`, `run_halted`, `run_closed`, `lock_timeout`, `attempt_budget`; from validate also `attempt_open`, `bad_setting`, `contract_mismatch`, `not_configured`, `dirty_tree`, `no_target`, `no_merge_base`; from review-input and record-review also `contract_mismatch`, `not_issued`, `invalid_verdict`, `incomplete_verdict`, `verdict_conflict`; from pr `not_validated`, `no_report`, `stale_report`, `head_moved`, `pr_conflict`, `pr_not_open`, `no_agent_token`; from record-critique `critique_conflict`; from record-manual `no_report`, `not_pending_manual`, `already_resolved`, `stale_report`, `stale_contract`, `unknown_evidence`; from archive `pr_open`, `no_agent_token`, `not_github`; from agent `no_agent_token`; from pr, push and archive `not_github` (with `error.detail.cause`); from push `push_base_branch`, `no_agent_token`; wherever the agent identity is read, `agent_env_permissions` |
+| `blocked` (exit 2) | from start `on_target_branch`; `run_deadline`, `not_authorized`, `run_halted`, `run_closed`, `lock_timeout`, `attempt_budget`; from validate also `attempt_open`, `bad_setting`, `settings_changed`, `contract_mismatch`, `not_configured`, `dirty_tree`, `no_target`, `no_merge_base`; from review-input and record-review also `contract_mismatch`, `not_issued`, `invalid_verdict`, `incomplete_verdict`, `verdict_conflict`; from pr `not_validated`, `settings_changed`, `no_report`, `stale_report`, `head_moved`, `pr_conflict`, `pr_not_open`, `no_agent_token`; from record-critique `critique_conflict`; from record-manual `no_report`, `not_pending_manual`, `already_resolved`, `stale_report`, `stale_contract`, `unknown_evidence`; from archive `pr_open`, `no_agent_token`, `not_github`; from agent `no_agent_token`; from pr, push and archive `not_github` (with `error.detail.cause`); from push `push_base_branch`, `no_agent_token`; wherever the agent identity is read, `agent_env_permissions` |
 | `error` (exit 1) | `usage`, `no_such_run`, `run_exists`, `wrong_state`, `illegal_transition`, `no_contract`, `bad_contract`, `bad_critique`, `bad_setting`, `no_active_authorization`, `bad_duration`, `bad_work_item`, `bad_project_root`, `not_a_repo`, `detached_head`, `git_failed`, `no_such_attempt`, `revision_changed`, `snapshot_failed`, `unreadable`, `bad_pattern`, `gh_missing`, `gh_failed`, `push_failed`, `no_remote`, `internal` |
 
 ## Fault injection (testing only)

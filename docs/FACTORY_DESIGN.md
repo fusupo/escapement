@@ -352,6 +352,8 @@ Limits: these measures make tampering visible, not impossible. An agent with she
 
 *As built (#61):* the baseline isn't stored at approval; `validate` reads it from git at the merge base, so a rebase onto a newer target is classified against the new merge base. Test files are those matching the new `test-files` setting (§8) or named by a contract selector. `test-files`, `validation-files` and `sensitive-paths` are read at both revisions, so a branch can't hide a change by editing the pattern that would catch it. Any change to the factory settings counts as execution policy, with a dropped required check called out. Hunks are classified from `git diff -U0`: only a pure addition that starts a new test block, with no skip/only/todo marker, is new evidence. Modified assertions and policy changes are advisory findings in the report, located as `file:line`, for the reviewer (§4.9) to justify.
 
+*As built (#133):* the settings may live in `.escapement.md` instead of CLAUDE.md (§8). At each revision the runner reads the file that applied there (a committed `.escapement.md`, else CLAUDE.md), so moving the settings from one file to the other is an execution-policy change (`policy:.escapement.md` or `policy:CLAUDE.md`, "factory settings moved"), even when the values are unchanged. A private, untracked `.escapement.md` never appears in a diff: it is fixed at approval instead (§8).
+
 ### 4.7 Run state machine
 
 ```
@@ -708,7 +710,7 @@ CREATE TABLE factory_runs (
 CREATE TABLE factory_authorizations (
   run_id            TEXT NOT NULL REFERENCES factory_runs(run_id),
   contract_digest   TEXT NOT NULL,
-  baseline_json     TEXT NOT NULL,   -- test/policy baseline at approval
+  baseline_json     TEXT NOT NULL,   -- settings at approval: {"settings": {source, private, digest}} (#133); '{}' before
   authorizes_json   TEXT NOT NULL,
   status            TEXT NOT NULL CHECK (status IN ('active','ended','revoked','superseded')),
   approved_at       TEXT NOT NULL,
@@ -788,7 +790,7 @@ Before evaluating any promotion cohort, a short pre-registration note must fix: 
 
 ## 8. Project Configuration
 
-Extends `## Escapement Settings` in each project's CLAUDE.md:
+Extends the project's `## Escapement Settings`. They live in `.escapement.md` at the repository root, or in CLAUDE.md for a project without one. The file is chosen whole, never merged: a committed `.escapement.md` in the run's worktree, else a private (untracked) `.escapement.md` in the main checkout, which every worktree sees, else CLAUDE.md. A private file is kept out of git with `.git/info/exclude` rather than `.gitignore`. Its settings are fixed at approval: a change after approval refuses `validate` and `pr` (`settings_changed`) until the operator runs `factory approve` again. `validation-files` applies only to a committed settings file, since a private one is never in a diff.
 
 ```markdown
 ## Escapement Settings
@@ -824,6 +826,8 @@ All keys optional. Missing `static`/`verify` → `blocked` ("not configured"). `
 *As built (#104):* `browser-tests` (`playwright`) says the project's `verify` runs browser tests. `factory check` reports it as `browser_tests` for setup-work, its planner and the plan critic, which then plan UI criteria as browser-test evidence; the runner does nothing else with it. Setting a project up, and the rootDir rule its selectors depend on: [FACTORY_CLI.md](FACTORY_CLI.md#browser-tests-as-evidence).
 
 *As built (#110):* the gate's limits (§6.3) are four settings: `gate-max-diff-lines` (default 400, lines added plus removed), `gate-max-diff-files` (default 15), `gate-max-advisories` (default 0: reviewer findings are only blocking or advisory, so the limit is a count) and `gate-max-attempts` (default 1: only a first-attempt pass is recommended for auto-merge). They are read from the validated head's CLAUDE.md, so a branch that loosens them is an execution-policy change, and the gate recommends `ping` for it. `gate-mode` still accepts only `report-only`.
+
+*As built (#133):* the source rule lives in `manifest/factory/settings-source.ts`, and the bash (`get-context-path.sh`) and Python (`migrate-archives.py`) readers follow it for `context-path`. `factory check` reports `settings_source` and `settings_ignored`. Approval stores `{"settings": {source, private, digest}}` in the authorization's `baseline_json` (no migration: the column already existed, holding `'{}'`). A run approved before #133 has no settings baseline and is never refused. Re-approving the same contract records new settings (`settings_rebased`) and keeps the authorization and deadline. Reference: [FACTORY_CLI.md](FACTORY_CLI.md#settings).
 
 *As built (#61):* `test-files` (glob list) names test files for classification (§4.6); its default covers common layouts (`*.test.*`, `*.spec.*`, `test/`, `tests/`, `__tests__/`, `test_*.py`, `*_test.py`, `*_test.go`). `base-branch` is the default target for `factory start`.
 

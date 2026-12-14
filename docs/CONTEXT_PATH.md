@@ -13,7 +13,7 @@ Session logs and archives accumulate in `docs/dev/cc-archive/` inside the code r
 
 ## Solution
 
-A single config line in the project's `CLAUDE.md` tells Escapement to write all development artifacts to a sibling directory:
+A single config line in the project's Escapement Settings, in `.escapement.md` at the repository root (or in `CLAUDE.md` for a project without one), tells Escapement to write all development artifacts to a sibling directory:
 
 ```markdown
 ## Escapement Settings
@@ -25,9 +25,9 @@ When set, the skills that write artifacts (archive-work, stash-artifact, the man
 
 ## What Changes
 
-### 1. CLAUDE.md Convention
+### 1. The settings file
 
-Projects opt in by adding an `Escapement Settings` section:
+Projects opt in by adding an `Escapement Settings` section to `.escapement.md` at the repository root, or to `CLAUDE.md` (#133):
 
 ```markdown
 ## Escapement Settings
@@ -40,6 +40,15 @@ A relative path is resolved against the **main checkout** of the repository (see
 - `/home/me/dev-context/myproject` (absolute path to a shared context location)
 
 A leading `~` is not expanded: `~/dev-context/myproject` would be read as a relative path. Write the absolute path instead.
+
+#### Which file
+
+The settings are read from one file, chosen whole and never merged key by key (#133):
+
+1. `.escapement.md` in the main checkout, if it exists. It can be committed, or private: untracked and kept out of git with `.git/info/exclude` (`factory.sh exclude /.escapement.md`), rather than `.gitignore`, which would itself be committed. A private file keeps the context-path, and the maintainer's folder layout it reveals, out of the public CLAUDE.md that every contributor's Claude Code loads.
+2. Otherwise `CLAUDE.md`, as before.
+
+When `.escapement.md` exists, CLAUDE.md's section is ignored, even if `.escapement.md` has no section; the script warns on stderr when that section still holds a setting. `CLAUDE.local.md` is never read. For a factory run, the same file holds the factory keys, a private one is fixed at approval, and `validation-files` matters only for a committed one: see [FACTORY_CLI.md](FACTORY_CLI.md#settings).
 
 #### How the setting is read
 
@@ -62,18 +71,18 @@ Skills run the parser like this, and use the path as printed:
 CONTEXT_PATH=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/get-context-path.sh" --absolute)
 ```
 
-With `--absolute`, the script reads the main checkout's CLAUDE.md and prints an absolute path resolved from the main checkout. Without it, it prints the value as written from `./CLAUDE.md` (or a file it is given).
+With `--absolute`, the script reads the main checkout's `.escapement.md`, or its CLAUDE.md when it has none, and prints an absolute path resolved from the main checkout. Without it, it prints the value as written from `./.escapement.md`, else `./CLAUDE.md` (or a file it is given, read as given).
 
 The shared cases in `scripts/fixtures/context-path.md` describe the expected behavior, and all three implementations are tested against them:
 - `scripts/test-get-context-path.sh`
 - `manifest/test-init.ts`
 - `scripts/test-migrate-archives.py`
 
-The fixture's worktree cases run against a real repository with a linked worktree outside the repository's parent directory: `scripts/test-context-worktree.sh`, `manifest/test-context-worktree.ts` and `scripts/test-context-worktree.py`.
+The fixture's worktree cases run against a real repository with a linked worktree outside the repository's parent directory: `scripts/test-context-worktree.sh`, `manifest/test-context-worktree.ts` and `scripts/test-context-worktree.py`. The choice between `.escapement.md` and CLAUDE.md has its own cases in `scripts/fixtures/settings-source.md`, run by `scripts/test-settings-source.sh` and `scripts/test-settings-source.py`; the runner's rule is tested in `manifest/test-settings-source.ts`.
 
 #### Worktrees
 
-A relative context-path is resolved from the **main checkout**: the parent of `git rev-parse --git-common-dir`. In a bare repository's worktree, the worktree itself stands in, and outside git, the current directory. All three resolvers (the script with `--absolute`, the runner, and `migrate-archives.py`) follow this rule, so a skill, a factory run and the migration script find the same context directory from the main checkout, any subdirectory, or any worktree wherever it lives (#88). The setting is read from the main checkout's CLAUDE.md, so a branch's own copy can't send a worktree somewhere else.
+A relative context-path is resolved from the **main checkout**: the parent of `git rev-parse --git-common-dir`. In a bare repository's worktree, the worktree itself stands in, and outside git, the current directory. All three resolvers (the script with `--absolute`, the runner, and `migrate-archives.py`) follow this rule, so a skill, a factory run and the migration script find the same context directory from the main checkout, any subdirectory, or any worktree wherever it lives (#88). The setting is read from the main checkout's `.escapement.md` or CLAUDE.md, so a branch's own copy can't send a worktree somewhere else, and a private `.escapement.md` reaches every worktree.
 
 Worktrees therefore don't have to sit next to the repository. Escapement creates them in one per-user place with `scripts/worktree.sh`:
 

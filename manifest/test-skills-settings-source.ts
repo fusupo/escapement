@@ -26,12 +26,20 @@ function sectionFrom(text: string, start: string): string {
   if (i < 0) return "";
   const level = start.match(/^#+/)![0].length;
   const rest = lines.slice(i + 1);
+  let fenced = false; // a heading inside a fenced example doesn't end the section
   const end = rest.findIndex((l) => {
-    const m = l.match(/^(#+) /);
+    if (/^\s*(```|~~~)/.test(l)) fenced = !fenced;
+    const m = fenced ? null : l.match(/^(#+) /);
     return m !== null && m[1].length <= level;
   });
   return (end < 0 ? rest : rest.slice(0, end)).join("\n");
 }
+
+/** Drop "As built" notes: paragraphs that start with one. */
+const withoutAsBuilt = (text: string): string =>
+  paragraphs(text)
+    .filter((p) => !/^\*As built/.test(p.trim()))
+    .join("\n\n");
 
 const CONTEXT_PATH_SKILLS = [
   "setup-work",
@@ -90,6 +98,52 @@ function run() {
         validate.length >= 1 &&
         validate.every((l) => l.includes("factory approve")),
       "settings-source: do-work and validate-work handle settings_changed by asking for factory approve",
+    );
+  }
+
+  console.log("\nDocs name .escapement.md (#133)\n");
+
+  {
+    const design = withoutAsBuilt(sectionFrom(read("docs/FACTORY_DESIGN.md"), "## 8. Project Configuration"));
+    const contextDoc = sectionFrom(read("docs/CONTEXT_PATH.md"), "### 1. ");
+    assert(
+      design.includes(".escapement.md") && design.includes("fixed at approval") && design.includes("validation-files") &&
+        contextDoc.includes(".escapement.md") && contextDoc.includes(".git/info/exclude") && contextDoc.includes("CLAUDE.local.md"),
+      "settings-source: FACTORY_DESIGN section 8 body and CONTEXT_PATH settings section name .escapement.md outside As-built notes",
+    );
+  }
+
+  {
+    const states = (text: string) =>
+      text.includes(".escapement.md") &&
+      /never merged/.test(text) && // precedence is whole-file
+      /\.git\/info\/exclude/.test(text) &&
+      /\.gitignore/.test(text) &&
+      /fixed at approval/i.test(text) &&
+      /`validation-files` matters only for a committed/.test(text);
+    const readme = sectionFrom(read("README.md"), "## Escapement Settings");
+    const cli = sectionFrom(read("docs/FACTORY_CLI.md"), "## Settings");
+    assert(
+      states(readme) && states(cli),
+      "settings-source: README settings section and FACTORY_CLI Settings section state precedence, the private option with .git/info/exclude, fixed at approval, and validation-files for committed files only",
+    );
+  }
+
+  {
+    const workflow = read("docs/WORKFLOW.md").split("\n");
+    const line = workflow.find((l) => /Read that project's .*for settings|Escapement Settings from/.test(l)) ?? "";
+    assert(line.includes(".escapement.md"), "settings-source: WORKFLOW.md names .escapement.md where it says where settings are read");
+  }
+
+  {
+    const cli = read("docs/FACTORY_CLI.md");
+    const validateTable = sectionFrom(cli, "### validate").split("\n").filter((l) => l.startsWith("| `"));
+    const codes = cli.split("\n").find((l) => l.startsWith("| `blocked` (exit 2) |")) ?? "";
+    assert(
+      validateTable.some((l) => l.startsWith("| `settings_changed` |")) &&
+        /from validate also [^;]*`settings_changed`/.test(codes) &&
+        /from pr [^;]*`settings_changed`/.test(codes),
+      "settings-source: FACTORY_CLI error tables list settings_changed",
     );
   }
 
