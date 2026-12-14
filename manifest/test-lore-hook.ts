@@ -640,6 +640,7 @@ function symlinks() {
     const plain = repo("# Project\n");
     mkdirSync(join(plain.main, "docs"));
     writeFileSync(join(plain.main, "docs", "lore.md"), text);
+    commit(plain.main, "docs/lore.md");
     symlinkSync("docs/lore.md", join(plain.main, "PROJECT_LORE.md"));
     assert(
       gives(hook(start(p.wt)), text) && gives(hook(start(plain.wt)), text),
@@ -677,6 +678,95 @@ function symlinks() {
   }
 }
 
+/** Commit `files` in the checkout `dir`. */
+function commit(dir: string, ...files: string[]) {
+  sh("git", ["add", "--", ...files], dir);
+  sh("git", ["commit", "-q", "-m", `add ${files.join(" ")}`], dir);
+}
+
+/** The refusal line for a linked lore whose target git doesn't track (#136). */
+const untracked = (lore: string, root: string) => `Project lore not loaded: ${lore} links to a file git doesn't track in ${root}.\n`;
+
+function trackedLinks() {
+  console.log("\nLinked lore inside the checkout (#136)\n");
+
+  {
+    const env = repo("# Project\n");
+    writeFileSync(join(env.main, ".env"), "SECRET_DOTENV=dotenvvalue42\n");
+    symlinkSync(".env", join(env.main, "PROJECT_LORE.md"));
+
+    const ign = repo("# Project\n");
+    writeFileSync(join(ign.main, ".gitignore"), "secret.txt\n");
+    commit(ign.main, ".gitignore");
+    writeFileSync(join(ign.main, "secret.txt"), "IGNORED_SECRET=ignoredvalue42\n");
+    symlinkSync("secret.txt", join(ign.main, "PROJECT_LORE.md"));
+
+    const cfg = repo("# Project\n");
+    sh("git", ["config", "escapement.probe", "gitconfigvalue42"], cfg.main);
+    symlinkSync(".git/config", join(cfg.main, "PROJECT_LORE.md"));
+
+    const ok = (r: Result, main: string, secretText: string, name: string) =>
+      r.status === 0 &&
+      r.stderr === "" &&
+      r.stdout === untracked(join(main, "PROJECT_LORE.md"), main) &&
+      !r.stdout.includes(secretText) &&
+      !r.stdout.includes(name);
+    assert(
+      [env.main, env.wt].every((d) => ok(hook(start(d)), env.main, "dotenvvalue42", ".env")) &&
+        [ign.main, ign.wt].every((d) => ok(hook(start(d)), ign.main, "ignoredvalue42", "secret.txt")) &&
+        [cfg.main, cfg.wt].every((d) => ok(hook(start(d)), cfg.main, "gitconfigvalue42", ".git/config")),
+      "lore-hook: without a context-path, a PROJECT_LORE.md symlinked to an untracked or ignored file in the checkout (.env) or into .git (.git/config) is refused with the one line naming the lore, never the target, and neither file's text appears",
+    );
+  }
+  {
+    const p = repo(settings("ctx"));
+    const ctx = join(p.main, "ctx");
+    mkdirSync(ctx);
+    writeFileSync(join(ctx, ".env"), "CTX_SECRET=ctxvalue42\n");
+    symlinkSync(".env", join(ctx, "PROJECT_LORE.md"));
+    const want = untracked(join(ctx, "PROJECT_LORE.md"), p.main);
+    assert(
+      [p.main, p.wt].map((d) => hook(start(d))).every((r) => r.status === 0 && r.stderr === "" && r.stdout === want && !r.stdout.includes("ctxvalue42")),
+      "lore-hook: a context-path inside the checkout whose PROJECT_LORE.md links to an untracked file there is refused the same way",
+    );
+  }
+  {
+    const p = repo("# Project\n");
+    const text = "- Lore committed under another name — *why: #10*\n";
+    mkdirSync(join(p.main, "notes"));
+    writeFileSync(join(p.main, "notes", "lore.md"), text);
+    commit(p.main, "notes/lore.md");
+    symlinkSync("notes/lore.md", join(p.main, "PROJECT_LORE.md"));
+    assert(
+      [p.main, p.wt].every((d) => gives(hook(start(d)), text)),
+      "lore-hook: without a context-path, a PROJECT_LORE.md symlinked to a file git tracks is inlined",
+    );
+  }
+  {
+    const p = repo(settings("ctx"));
+    const ctx = join(p.main, "ctx");
+    mkdirSync(ctx);
+    const text = "- Lore committed in an in-checkout context directory — *why: #11*\n";
+    writeFileSync(join(ctx, "lore-file.md"), text);
+    commit(p.main, "ctx/lore-file.md");
+    symlinkSync("lore-file.md", join(ctx, "PROJECT_LORE.md"));
+    assert(
+      [p.main, p.wt].every((d) => gives(hook(start(d)), text)),
+      "lore-hook: a context-path inside the checkout whose PROJECT_LORE.md links to a file git tracks there still loads",
+    );
+  }
+  {
+    const p = repo("# Project\n");
+    const text = "- Lore that is committed as is — *why: #12*\n";
+    writeFileSync(join(p.main, "PROJECT_LORE.md"), text);
+    commit(p.main, "PROJECT_LORE.md");
+    assert(
+      [p.main, p.wt].every((d) => gives(hook(start(d)), text)),
+      "lore-hook: a plain PROJECT_LORE.md that git tracks is inlined, in the main checkout and from a worktree",
+    );
+  }
+}
+
 try {
   contextPath();
   registration();
@@ -687,6 +777,7 @@ try {
   nothing();
   size();
   symlinks();
+  trackedLinks();
   console.log("\nAll lore hook tests passed.");
 } finally {
   cleanup();

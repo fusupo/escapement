@@ -38,6 +38,12 @@
 # folder doesn't exist, or a path part or link text holds a newline), or a
 # dangling one inside the folder, prints nothing.
 #
+# Inside the main checkout (no context-path, or a context directory inside
+# it), a linked lore must also point at a file git tracks there: a committed
+# link to a file the user never commits, such as .env or .git/config, is
+# refused with one line naming the lore and the checkout. A plain, unlinked
+# PROJECT_LORE.md loads, tracked or not.
+#
 # The hook never fails a session: outside git, without git, without a lore
 # file, with an empty or unreadable one, or on any unexpected input it prints
 # nothing and exits 0, with nothing on stderr. jq is optional: it only reads
@@ -132,11 +138,11 @@ real_path() {
 
 plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)" || exit 0
 ctx="$(cd "$cwd" 2>/dev/null && bash "$plugin_root/scripts/get-context-path.sh" --absolute 2>/dev/null)" || ctx=""
+root="$(main_root "$cwd")" || root=""
 if [[ -n "$ctx" ]]; then
   lore="$ctx/PROJECT_LORE.md"
   folder="$(phys_dir "$ctx")" || exit 0
 else
-  root="$(main_root "$cwd")" || exit 0
   [[ -n "$root" ]] || exit 0
   lore="$root/PROJECT_LORE.md"
   folder="$root"
@@ -155,6 +161,17 @@ fi
 
 # From here on only $real, inside the folder, is touched.
 [[ -f "$real" && -r "$real" ]] || exit 0
+
+# Inside the main checkout, a linked lore must point at a file git tracks:
+# otherwise a committed PROJECT_LORE.md -> .env (or -> .git/config) would
+# load a local file the user never committed. A plain PROJECT_LORE.md is the
+# user's own and loads, tracked or not. Any git failure refuses.
+if [[ -n "$root" && "$real" == "$root"/* && "$real" != "$folder/PROJECT_LORE.md" ]]; then
+  if ! git --literal-pathspecs -C "$root" ls-files --error-unmatch -- "${real#"$root"/}" >/dev/null 2>&1; then
+    printf 'Project lore not loaded: %s links to a file git doesn'\''t track in %s.\n' "$lore" "$root"
+    exit 0
+  fi
+fi
 grep -q '[^[:space:]]' "$real" 2>/dev/null || exit 0
 
 # Characters, not bytes. Where the UTF-8 locale is missing wc counts bytes,
