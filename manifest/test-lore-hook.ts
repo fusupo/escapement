@@ -332,6 +332,11 @@ function release() {
     atLeast(plugin.version, "4.12.0") && atLeast(current, "4.12.0") && /^- 4\.12\.0 \(\d{4}-\d{2}-\d{2}\): .*\(#127\)$/m.test(readme),
     "release 4.12.0: plugin.json and README Current at least 4.12.0, with a changelog line for #127",
   );
+
+  assert(
+    atLeast(plugin.version, "4.12.1") && atLeast(current, "4.12.1") && /^- 4\.12\.1 \(\d{4}-\d{2}-\d{2}\): .*\(#136\)$/m.test(readme),
+    "release 4.12.1: plugin.json and README Current at least 4.12.1, with a changelog line for #136",
+  );
 }
 
 function nothing() {
