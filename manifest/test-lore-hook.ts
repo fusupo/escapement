@@ -262,6 +262,36 @@ function archiveWork() {
   );
 }
 
+function docs() {
+  console.log("\nDocs\n");
+
+  const contextDoc = unfenced(read("docs/CONTEXT_PATH.md")).join("\n");
+  const note = contextDoc.slice(contextDoc.indexOf("**The lore, without an import.**"), contextDoc.indexOf("### 2. Context Directory Structure"));
+  assert(
+    note.startsWith("**The lore, without an import.**") &&
+      /SessionStart hook/.test(note) &&
+      note.includes("hooks/load-project-lore.sh") &&
+      note.includes("get-context-path.sh --absolute") &&
+      !/@~\//.test(contextDoc) &&
+      !/home-relative path instead/.test(contextDoc) &&
+      !/as Escapement's own CLAUDE\.md does/.test(contextDoc),
+    "lore-hook: CONTEXT_PATH.md's note on @ imports names the SessionStart hook and no longer recommends an @~/ import",
+  );
+
+  const readme = read("README.md");
+  const hooks = section(readme, "## Hooks");
+  const tree = section(readme, "## Structure");
+  const claude = read("CLAUDE.md");
+  const claudeHooks = section(claude, "### Hooks");
+  assert(
+    /\*\*SessionStart hook\*\* \(`load-project-lore\.sh`\)/.test(hooks) &&
+      /load-project-lore\.sh\s+# SessionStart hook/.test(tree) &&
+      /\*\*SessionStart hook\*\* `load-project-lore\.sh`/.test(claudeHooks) &&
+      /load-project-lore\.sh\s+# SessionStart hook/.test(claude),
+    "lore-hook: README and CLAUDE.md describe the SessionStart hook and list the script",
+  );
+}
+
 function nothing() {
   console.log("\nWhen there is nothing to load\n");
 
@@ -359,6 +389,7 @@ try {
   registration();
   claudeMd();
   archiveWork();
+  docs();
   nothing();
   size();
   console.log("\nAll lore hook tests passed.");
