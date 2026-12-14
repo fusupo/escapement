@@ -214,6 +214,54 @@ function claudeMd() {
   );
 }
 
+/** The text from heading `start` to the next heading of the same or a higher level. */
+function section(text: string, start: string): string {
+  const at = text.indexOf(start);
+  if (at < 0) return "";
+  const level = start.match(/^#+/)?.[0].length ?? 2;
+  const rest = text.slice(at + start.length);
+  const end = rest.search(new RegExp(`\\n#{1,${level}} `));
+  return start + (end < 0 ? rest : rest.slice(0, end));
+}
+
+/** a >= b, comparing dotted version numbers. */
+function atLeast(a: string, b: string): boolean {
+  const x = a.split(".").map(Number);
+  const y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  }
+  return true;
+}
+
+function archiveWork() {
+  console.log("\narchive-work's lore retro\n");
+
+  const skill = read("skills/archive-work/SKILL.md");
+  assert(
+    !/First-run nudge|Auto-load|auto-loads|@\{lore-path\}|@\{relative-path-to-lore-file\}|Add @.*PROJECT_LORE/.test(skill) &&
+      !/^\s*@\.\.\/myproject-ctx\/PROJECT_LORE\.md/m.test(skill),
+    "lore-hook: archive-work has no first-run nudge to import the lore in CLAUDE.md",
+  );
+
+  const retro = section(skill, "### Phase 4.5: Project Lore Retro");
+  assert(
+    retro.includes("Context mode: `{context-path}/PROJECT_LORE.md`") &&
+      retro.includes("In-repo mode: `PROJECT_LORE.md` at project root") &&
+      retro.includes("**Reconcile (edit/remove stale entries):**") &&
+      retro.includes("**Capture new entries:**") &&
+      retro.includes("**Write `PROJECT_LORE.md`:**") &&
+      retro.includes("#### Skip condition"),
+    "lore-hook: archive-work's Phase 4.5 still reconciles and writes PROJECT_LORE.md",
+  );
+
+  const version = skill.match(/^\*\*Version:\*\* (\d+\.\d+\.\d+)$/m)?.[1] ?? "0";
+  assert(
+    atLeast(version, "2.11.0") && /^- v2\.11\.0: .*\(#127\)$/m.test(skill),
+    "lore-hook: archive-work is at least 2.11.0 with a changelog line for #127",
+  );
+}
+
 function nothing() {
   console.log("\nWhen there is nothing to load\n");
 
@@ -310,6 +358,7 @@ try {
   contextPath();
   registration();
   claudeMd();
+  archiveWork();
   nothing();
   size();
   console.log("\nAll lore hook tests passed.");
