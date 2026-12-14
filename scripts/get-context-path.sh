@@ -2,8 +2,15 @@
 #
 # get-context-path.sh
 #
-# Prints the project's context-path setting from CLAUDE.md, or nothing when
-# the setting is absent (callers then fall back to in-repo mode).
+# Prints the project's context-path setting, or nothing when the setting is
+# absent (callers then fall back to in-repo mode).
+#
+# The settings file is the project's .escapement.md when it has one (#133:
+# committed or private, tracked or not), else its CLAUDE.md. .escapement.md
+# wins whole, even with no "## Escapement Settings" section; a CLAUDE.md
+# section that still holds a setting is then ignored, with a warning on
+# stderr. CLAUDE.local.md is never read. An explicit file argument is read as
+# given.
 #
 # Only the first "## Escapement Settings" section counts, up to the next "#"
 # or "##" heading ("###" subheadings stay inside it). Lines inside fenced
@@ -17,7 +24,8 @@
 # --absolute the value is printed as written.
 #
 # With --absolute (what skills use), the setting is read from the main
-# checkout's CLAUDE.md and printed as an absolute path resolved against the
+# checkout's .escapement.md, else its CLAUDE.md, and printed as an absolute
+# path resolved against the
 # main checkout, so every worktree of a repository, wherever it lives, finds
 # the same context directory (#88). The main checkout is the parent of
 # `git rev-parse --git-common-dir`; in a bare repository's worktree it is
@@ -34,10 +42,11 @@
 # cases in scripts/fixtures/context-path.md describe the expected behavior.
 #
 # Usage:
-#   get-context-path.sh [CLAUDE.md]              (default: ./CLAUDE.md)
-#   get-context-path.sh --absolute [CLAUDE.md]   (default: the main
-#       checkout's CLAUDE.md; an explicit file is resolved against the
-#       main checkout of the repository it lives in)
+#   get-context-path.sh [FILE]              (default: ./.escapement.md if it
+#       exists, else ./CLAUDE.md)
+#   get-context-path.sh --absolute [FILE]   (default: the main checkout's
+#       .escapement.md if it exists, else its CLAUDE.md; an explicit file is
+#       resolved against the main checkout of the repository it lives in)
 #
 # Exit status is 0 unless the file exists but cannot be read.
 #
@@ -92,15 +101,55 @@ normalize() {
   if [[ ${#out[@]} -eq 0 ]]; then echo /; else printf '/%s' "${out[@]}"; echo; fi
 }
 
+# Whether file $1 holds at least one setting in its first "## Escapement
+# Settings" section (same section and fence rules as below).
+has_settings() {
+  [[ -f "$1" ]] || return 1
+  awk '
+  {
+    line = $0; sub(/\r$/, "", line)
+    if (fence != "") {
+      if (line ~ /^[ \t]*(`+|~+)[ \t]*$/) {
+        m = line; gsub(/[ \t]/, "", m)
+        if (substr(m, 1, 1) == substr(fence, 1, 1) && length(m) >= length(fence)) fence = ""
+      }
+      next
+    }
+    if (match(line, /^[ \t]*(```+|~~~+)/)) { fence = substr(line, RSTART, RLENGTH); gsub(/[ \t]/, "", fence); next }
+    if (line ~ /^##?[ \t]/) {
+      if (!seen && line ~ /^##[ \t]+Escapement Settings[ \t]*$/) { in_section = 1; seen = 1 } else { in_section = 0 }
+      next
+    }
+    if (in_section && line ~ /^[ \t]*[-*][ \t]+\*\*[^*]+\*\*:/) found = 1
+  }
+  END { exit found ? 0 : 1 }
+  ' "$1"
+}
+
+# The settings file in directory $1: .escapement.md wins whole over CLAUDE.md
+# (#133), with a warning when CLAUDE.md's section is ignored.
+settings_file() {
+  local dir="$1"
+  if [[ -f "$dir/.escapement.md" ]]; then
+    if has_settings "$dir/CLAUDE.md"; then
+      echo "get-context-path: warning: CLAUDE.md: Escapement Settings ignored because .escapement.md exists" >&2
+    fi
+    echo "$dir/.escapement.md"
+  else
+    echo "$dir/CLAUDE.md"
+  fi
+}
+
 if [[ $absolute -eq 1 ]]; then
   if [[ -n "$file" ]]; then
     root="$(main_root "$(dirname "$file")")"
   else
     root="$(main_root "$PWD")"
-    file="$root/CLAUDE.md"
+    file="$(settings_file "$root")"
   fi
-else
-  file="${file:-CLAUDE.md}"
+elif [[ -z "$file" ]]; then
+  file="$(settings_file .)"
+  file="${file#./}"
 fi
 [[ -f "$file" ]] || exit 0
 
