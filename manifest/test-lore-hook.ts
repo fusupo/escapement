@@ -1,0 +1,225 @@
+/**
+ * The SessionStart lore hook (#127): hooks/load-project-lore.sh adds the
+ * project's PROJECT_LORE.md to a session's context from the main checkout's
+ * context-path, so no CLAUDE.md imports it with an `@` line.
+ *
+ * The main checkout and its linked worktree live in different temporary
+ * directories, so the worktree sits outside the repository's parent
+ * directory, where a relative `@` import would point nowhere (#88). The hook
+ * is run with an unrelated working directory: only the `cwd` in its stdin
+ * JSON may decide which project it reads.
+ */
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { assert, cleanup, sh, tempDir } from "./factory/testkit.ts";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const HOOK = join(ROOT, "hooks", "load-project-lore.sh");
+const LIMIT = 9000;
+
+type Result = { status: number | null; stdout: string; stderr: string };
+
+/** Run the hook as Claude Code would, from an unrelated directory. */
+function hook(input: string, opts: { env?: NodeJS.ProcessEnv; cwd?: string; cmd?: string[] } = {}): Result {
+  const [cmd, ...args] = opts.cmd ?? ["bash", HOOK];
+  const r = spawnSync(cmd, args, {
+    input,
+    cwd: opts.cwd ?? unrelated,
+    encoding: "utf-8",
+    env: opts.env ?? process.env,
+  });
+  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+}
+
+const start = (cwd: string) => JSON.stringify({ session_id: "s", hook_event_name: "SessionStart", source: "startup", cwd });
+
+/** Exit 0, nothing on stdout or stderr. */
+const quiet = (r: Result) => r.status === 0 && r.stdout === "" && r.stderr === "";
+/** Exit 0, nothing on stderr, and the lore text in the output exactly once. */
+const gives = (r: Result, lore: string) => r.status === 0 && r.stderr === "" && r.stdout.split(lore).length === 2;
+
+const unrelated = realpathSync(tempDir("lore-elsewhere-"));
+
+/**
+ * A repository whose main checkout is {parent}/main, with a linked worktree
+ * in another temporary root. CLAUDE.md is committed with `claudeMd`.
+ */
+function repo(claudeMd: string) {
+  const parent = join(realpathSync(tempDir("lore-repo-")), "repo");
+  const main = join(parent, "main");
+  mkdirSync(join(main, "sub", "deeper"), { recursive: true });
+  sh("git", ["init", "-q", "-b", "main"], main);
+  writeFileSync(join(main, "CLAUDE.md"), claudeMd);
+  sh("git", ["add", "CLAUDE.md"], main);
+  sh("git", ["commit", "-q", "-m", "init"], main);
+  const wt = join(realpathSync(tempDir("lore-far-")), "a", "b", "wt");
+  sh("git", ["worktree", "add", "-q", "-b", "127-wt", wt], main);
+  mkdirSync(join(wt, "sub"));
+  return { parent, main, wt };
+}
+
+const settings = (ctx: string) => `# Project\n\n## Escapement Settings\n\n- **context-path**: ${ctx}\n`;
+
+function contextPath() {
+  console.log("Finding the lore\n");
+
+  const { parent, main, wt } = repo(settings("../proj-ctx"));
+  assert(!wt.startsWith(parent + "/"), "the worktree is outside the repository's parent directory");
+  const lore = "- The frobnicator is never restarted on Tuesdays — *why: #1*\n";
+  mkdirSync(join(parent, "proj-ctx"));
+  writeFileSync(join(parent, "proj-ctx", "PROJECT_LORE.md"), lore);
+
+  const fromWt = hook(start(wt));
+  assert(
+    gives(fromWt, lore) && fromWt.stdout.includes(join(parent, "proj-ctx", "PROJECT_LORE.md")),
+    "lore-hook: a linked worktree outside the repository's parent directory gets the context-path lore of the main checkout",
+  );
+
+  const outputs = [join(wt, "sub"), main, join(main, "sub", "deeper")].map((d) => hook(start(d)));
+  assert(
+    outputs.every((r) => gives(r, lore) && r.stdout === fromWt.stdout),
+    "lore-hook: a subdirectory of the worktree and of the main checkout get the same lore",
+  );
+
+  // No context-path: PROJECT_LORE.md in the main checkout's root, which the
+  // worktree doesn't have (it is untracked there).
+  const plain = repo("# Project\n\nNo settings here.\n");
+  const rootLore = "- In-repo lore entry about the widget cache — *why: #2*\n";
+  writeFileSync(join(plain.main, "PROJECT_LORE.md"), rootLore);
+  const inRepo = [plain.main, join(plain.main, "sub"), plain.wt, join(plain.wt, "sub")].map((d) => hook(start(d)));
+  assert(
+    inRepo.every((r) => gives(r, rootLore) && r.stdout.includes(join(plain.main, "PROJECT_LORE.md"))),
+    "lore-hook: without a context-path the lore is read from the main checkout's root, from a worktree too",
+  );
+
+  // #133's main case: context-path only in a private (untracked)
+  // .escapement.md in the main checkout; CLAUDE.md says nothing.
+  const priv = repo("# Project\n\nNothing about Escapement here.\n");
+  writeFileSync(join(priv.main, ".escapement.md"), settings("../private-ctx"));
+  const privLore = "- Private lore: the sprocket table is append-only — *why: #3*\n";
+  mkdirSync(join(priv.parent, "private-ctx"));
+  writeFileSync(join(priv.parent, "private-ctx", "PROJECT_LORE.md"), privLore);
+  const privWt = hook(start(priv.wt));
+  assert(
+    !priv.wt.startsWith(priv.parent + "/") && gives(privWt, privLore),
+    "lore-hook: context-path only in an untracked .escapement.md of the main checkout gives a worktree outside the repository's parent directory its lore",
+  );
+
+  // Both files carry settings: get-context-path.sh warns on stderr, which
+  // the hook must not pass on. .escapement.md wins.
+  const both = repo(settings("../wrong-ctx"));
+  writeFileSync(join(both.main, ".escapement.md"), settings("../right-ctx"));
+  const bothLore = "- Right lore — *why: #4*\n";
+  mkdirSync(join(both.parent, "right-ctx"));
+  writeFileSync(join(both.parent, "right-ctx", "PROJECT_LORE.md"), bothLore);
+  mkdirSync(join(both.parent, "wrong-ctx"));
+  writeFileSync(join(both.parent, "wrong-ctx", "PROJECT_LORE.md"), "- Wrong lore\n");
+  const bothR = [both.main, both.wt].map((d) => hook(start(d)));
+  assert(
+    bothR.every((r) => gives(r, bothLore) && !r.stdout.includes("Wrong lore")),
+    "lore-hook: a project with settings in both CLAUDE.md and .escapement.md gives its lore and nothing on stderr",
+  );
+}
+
+function nothing() {
+  console.log("\nWhen there is nothing to load\n");
+
+  const plain = repo("# Project\n");
+  assert(
+    [plain.main, plain.wt, join(plain.main, "sub")].every((d) => quiet(hook(start(d)))),
+    "lore-hook: no context-path and no lore file in the project root prints nothing, exit 0, no stderr",
+  );
+
+  const { main, wt, parent } = repo(settings("../empty-ctx"));
+  mkdirSync(join(parent, "empty-ctx"));
+  writeFileSync(join(main, "PROJECT_LORE.md"), "- An in-repo file is not read when a context-path is set\n");
+  assert(
+    [main, wt].every((d) => quiet(hook(start(d)))),
+    "lore-hook: a context-path whose directory has no PROJECT_LORE.md prints nothing, exit 0, no stderr",
+  );
+
+  // Outside git: a directory that would otherwise give lore both ways.
+  const loose = join(realpathSync(tempDir("lore-nogit-")), "proj");
+  mkdirSync(loose);
+  writeFileSync(join(loose, "PROJECT_LORE.md"), "- Loose lore\n");
+  writeFileSync(join(loose, "CLAUDE.md"), settings("../loose-ctx"));
+  mkdirSync(join(dirname(loose), "loose-ctx"));
+  writeFileSync(join(dirname(loose), "loose-ctx", "PROJECT_LORE.md"), "- Loose ctx lore\n");
+  assert(
+    quiet(hook(start(loose))) && quiet(hook("", { cwd: loose })),
+    "lore-hook: outside git, a directory holding a PROJECT_LORE.md and a CLAUDE.md whose context-path points at a non-empty lore prints nothing, exit 0, no stderr",
+  );
+
+  const e = repo(settings("../e-ctx"));
+  mkdirSync(join(e.parent, "e-ctx"));
+  const eLore = join(e.parent, "e-ctx", "PROJECT_LORE.md");
+  writeFileSync(eLore, "");
+  const empty = hook(start(e.wt));
+  writeFileSync(eLore, "\n  \n\t\n");
+  const blank = hook(start(e.wt));
+  writeFileSync(eLore, "- Secret lore\n");
+  chmodSync(eLore, 0o000);
+  const unreadable = process.getuid?.() === 0 ? { status: 0, stdout: "", stderr: "" } : hook(start(e.wt));
+  chmodSync(eLore, 0o644);
+  assert(
+    quiet(empty) && quiet(blank) && quiet(unreadable),
+    "lore-hook: an empty or unreadable lore file prints nothing, exit 0, no stderr",
+  );
+
+  const missing = join(unrelated, "does", "not", "exist");
+  assert(
+    [hook(""), hook("{not json"), hook(start(missing)), hook(JSON.stringify({ cwd: 42 }))].every(quiet),
+    "lore-hook: empty stdin, malformed JSON or a cwd that does not exist exit 0 with no stderr",
+  );
+}
+
+function size() {
+  console.log("\nThe 10,000-character cap\n");
+
+  const { main, wt, parent } = repo(settings("../size-ctx"));
+  mkdirSync(join(parent, "size-ctx"));
+  const file = join(parent, "size-ctx", "PROJECT_LORE.md");
+
+  const exact = "- " + "x".repeat(LIMIT - 3) + "\n";
+  writeFileSync(file, exact);
+  const atLimit = hook(start(wt));
+  assert(
+    exact.length === LIMIT && gives(atLimit, exact) && atLimit.stdout.length < 10000,
+    "lore-hook: a lore of exactly the inline limit is inlined and the whole output stays under 10,000 characters",
+  );
+
+  const over = "- " + "y".repeat(LIMIT - 2) + "\n";
+  writeFileSync(file, over);
+  const overR = hook(start(main));
+  assert(
+    over.length === LIMIT + 1 &&
+      overR.status === 0 &&
+      overR.stderr === "" &&
+      !overR.stdout.includes("yyyy") &&
+      overR.stdout.includes(file) &&
+      /Read that file now, before doing anything else/.test(overR.stdout) &&
+      overR.stdout.length < 1000,
+    "lore-hook: a lore one character over the limit is not inlined; the output gives its absolute path and tells Claude to read it before starting work",
+  );
+
+  // 4,000 em dashes: 12,000 bytes, but under the limit in characters. Run
+  // with LANG=C too, so the hook can't rely on the caller's locale.
+  const wide = "- " + "—".repeat(4000) + "\n";
+  writeFileSync(file, wide);
+  const envC = { ...process.env, LANG: "C", LC_ALL: "C" };
+  assert(
+    Buffer.byteLength(wide) > LIMIT && gives(hook(start(wt)), wide) && gives(hook(start(wt), { env: envC }), wide),
+    "lore-hook: the limit counts characters, so a multibyte lore under the limit in characters is still inlined",
+  );
+}
+
+try {
+  contextPath();
+  nothing();
+  size();
+  console.log("\nAll lore hook tests passed.");
+} finally {
+  cleanup();
+}
