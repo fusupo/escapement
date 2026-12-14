@@ -27,7 +27,7 @@ tools:
 
 Archive completed scratchpads and development artifacts to maintain clean project roots while preserving work history for future reference. This skill organizes completed work into a structured archive.
 
-**Context-path aware:** If the project's CLAUDE.md defines a `context-path`, archives are written to the external context directory instead of `docs/dev/cc-archive/`. This keeps the code repo clean of development artifacts.
+**Context-path aware:** If the project's Escapement Settings (`.escapement.md`, else CLAUDE.md) define a `context-path`, archives are written to the external context directory instead of `docs/dev/cc-archive/`. This keeps the code repo clean of development artifacts.
 
 ## Natural Language Triggers
 
@@ -49,7 +49,7 @@ This skill activates when the user says things like:
 CONTEXT_PATH=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/get-context-path.sh" --absolute)
 ```
 
-With `--absolute` it reads the main checkout's CLAUDE.md and prints an absolute path resolved from the main checkout, so every worktree of the repository, wherever it lives, gets the same directory: use the path as printed (#88). It reads only the `## Escapement Settings` section and ignores fenced code blocks, so documentation examples such as this one never match:
+With `--absolute` it reads the main checkout's `.escapement.md`, or its CLAUDE.md when it has none (#133), and prints an absolute path resolved from the main checkout, so every worktree of the repository, wherever it lives, gets the same directory: use the path as printed (#88). It reads only the `## Escapement Settings` section and ignores fenced code blocks, so documentation examples such as this one never match:
 
 ```markdown
 ## Escapement Settings
@@ -57,7 +57,7 @@ With `--absolute` it reads the main checkout's CLAUDE.md and prints an absolute 
 - **context-path**: ../myproject-ctx
 ```
 
-Empty output means context-path is not set. Don't grep or sed CLAUDE.md for the setting yourself: the first match is often an example (#57).
+Empty output means context-path is not set. Don't grep or sed `.escapement.md` or CLAUDE.md for the setting yourself: the first match is often an example (#57), and only the script knows which file applies.
 
 **If context-path is set** (non-empty output):
 - Use the path as printed: it is already absolute
@@ -838,10 +838,11 @@ No PR found for this work.
 
 ---
 
-**Version:** 2.9.1
-**Last Updated:** 2026-11-21
+**Version:** 2.10.0
+**Last Updated:** 2026-12-13
 **Maintained By:** Escapement
 **Changelog:**
+- v2.10.0: Context-path comes from the project's `.escapement.md` when it has one (committed, or private and untracked in the main checkout), else CLAUDE.md, through `get-context-path.sh --absolute` (#133)
 - v2.9.1: Phase 1.6 searches only this repository's worktrees: block A passes the runs recorded for it (`factory status --all`), and a transcript counts only when it started in one of them. Slices wait in the git dir and block B numbers a session's logs in order, hook logs first. A stale block A's leftovers are removed only when provably its slices (#129)
 - v2.9.0: Phase 1.6 archives every other session that worked on the issue, with no compaction first: `scripts/find-session-transcripts.py` finds them (the issue branch, or the run's worktree during the run, removed worktrees included), slices each from its cursor and gates it; hook logs in other worktrees are adopted through `slice-session-log.sh adopt` when included; one question for what the gate can't decide; Phase 4's README gets a Sessions table. Subagent transcripts aren't archived (#89)
 - v2.8.1: Read context-path with `get-context-path.sh --absolute`, resolved from the main checkout, so archives land in the same context directory from any worktree (#88)

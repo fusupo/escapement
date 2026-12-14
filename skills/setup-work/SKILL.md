@@ -85,12 +85,12 @@ FACTORY="${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh"
 bash "$FACTORY" --check && bash "$FACTORY" --json check
 ```
 
-`check` without `--contract` checks only the project's `## Escapement Settings`.
+`check` without `--contract` checks only the project's `## Escapement Settings`, read from `.escapement.md` when the project has one (committed, or private and untracked in the main checkout), else from CLAUDE.md (#133). `.result.settings_source` names the file it read, and `.result.settings_ignored` anything it left out.
 
 - **`--check` fails** (runner dependencies not installed), or **`.result.status` is `needs_human`**: `FACTORY=off`. Skip every **[factory]** step. If `.result.required_checks` has at least one non-null `command` but `check` still asked questions, the project is partly set up: say so in one line of the final output (`Factory run not offered: {questions}`), so the operator knows why. Otherwise stay silent: most projects aren't set up for the factory.
 - **`.result.status` is `ready`**: `FACTORY=on`. Keep `.result.required_checks` for the scratchpad, `.result.target_ref`, the branch the run will target, as `{target_ref}` (Phase 4), and `.result.browser_tests`, the project's browser test tool or null, as `{browser_tests}` (Phase 2 and Phase 3.2).
 
-Decide availability only from `check`, never by reading CLAUDE.md yourself: `check` applies the section and fence rules.
+Decide availability only from `check`, never by reading `.escapement.md` or CLAUDE.md yourself: `check` knows which file applies and applies the section and fence rules.
 
 ### Phase 1: Gather Context (Parallel)
 
@@ -127,7 +127,7 @@ Decide availability only from `check`, never by reading CLAUDE.md yourself: `che
    - Are there linked PRs already?
 
 5. **[factory] Light context (§3.2):**
-   - `CONTEXT_PATH=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/get-context-path.sh" --absolute)`. It prints an absolute path resolved from the main checkout, the same from any worktree (#88). The lore file is `{context-path}/PROJECT_LORE.md`, or `PROJECT_LORE.md` in the project root when context-path is empty.
+   - `CONTEXT_PATH=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/get-context-path.sh" --absolute)`. It reads the main checkout's `.escapement.md`, or its CLAUDE.md when it has none (#133), and prints an absolute path resolved from the main checkout, the same from any worktree (#88). The lore file is `{context-path}/PROJECT_LORE.md`, or `PROJECT_LORE.md` in the project root when context-path is empty.
    - **Lore:** pick the entries that bear on the areas this issue touches. Quote them verbatim; don't paraphrase.
    - **Related archives:** in `{context-path}/INDEX.md`, find the issues this one depends on or relates to. Each row names a branch; its archive is `{context-path}/{branch}/archive/README.md` (a manifest work item's `archive_path` points there too). Read its Key Decisions and Lessons Learned. This needs the issue's dependencies, so do it after the issue is fetched.
    - **Manifest work item**, if there is one. Opening the manifest creates it, so first check that it exists, and skip the manifest entirely (here and in Phase 3.5) when it doesn't:
@@ -888,10 +888,11 @@ plan mode to design the implementation approach before we proceed?
 
 ---
 
-**Version:** 1.4.3
-**Last Updated:** 2026-11-19
+**Version:** 1.5.0
+**Last Updated:** 2026-12-13
 **Maintained By:** Escapement
 **Changelog:**
+- v1.5.0: Settings come from `.escapement.md` when the project has one, else CLAUDE.md (#133): `factory check` names the file it read (`settings_source`) and what it ignored; lore and archives are found through the same file
 - v1.4.3: Read context-path with `get-context-path.sh --absolute`, resolved from the main checkout, so lore and archives are found from any worktree (#88)
 - v1.4.2: Factory path: Phase 3.55 step 5 mirrors the readiness document into the manifest again after the planner's round, as step 3d does, so the manifest never keeps the status from before it; only when the manifest database exists (#120, from #114)
 - v1.4.1: Factory path: one readiness document, `factory check`'s full result plus setup-work's still-open questions, is brought up to date after the Q&A, mirrored into the manifest and given to the plan critic, so `browser_tests`, `tier` and `required_checks` reach the critic; the manifest's cut-down copy no longer overwrites it (#109)
