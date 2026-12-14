@@ -39,6 +39,7 @@ escapement/
 ├── hooks/
 │   ├── hooks.json       # Hook configuration
 │   ├── archive-session-log.sh  # PreCompact hook script
+│   ├── load-project-lore.sh    # SessionStart hook: adds the project's PROJECT_LORE.md to the session
 │   └── factory-exec-guard.sh   # PreToolUse hook: a factory run's checks go through `factory exec`
 ├── scripts/             # Reusable utility scripts for skills
 │   ├── convert-session-log.py  # JSONL→markdown session log converter
@@ -96,6 +97,8 @@ escapement/
 - Always writes to the project root; `archive-work` moves logs to the context path
 - Creates `SESSION_LOG_{N}.jsonl` files, each holding only the conversation since the previous log (via `scripts/slice-session-log.sh` and a per-session cursor)
 - Requires `jq` to be installed
+
+**SessionStart hook** `load-project-lore.sh` (matcher `startup|clear|compact`) adds the project's `PROJECT_LORE.md` to the session's context (#127): `{context-path}/PROJECT_LORE.md`, found with `scripts/get-context-path.sh --absolute`, else `PROJECT_LORE.md` in the main checkout's root. So the lore loads in any worktree, wherever it lives, and no CLAUDE.md imports it with an `@` line (a relative import breaks in a worktree that isn't next to the main checkout). A lore of up to 9,000 characters is added whole; a longer one, like Escapement's, is replaced by its path and an instruction to read it first, because Claude Code shows only a preview of hook output over 10,000 characters. Outside git, or without a lore file, it prints nothing. Tests: `manifest/test-lore-hook.ts`.
 
 **PreToolUse hook** `factory-exec-guard.sh` (matcher `Bash`): while a worktree's factory run is implemented under an authorization, refuses the project's `static`/`verify` commands outside `factory exec`. It reads only a marker the runner keeps in the worktree's git dir, so it is inert everywhere else; `exec-hook: off` opts a project out. Tests: `scripts/test-factory-hook.sh`.
 
@@ -361,7 +364,3 @@ The `description` field should include natural language trigger patterns so Clau
 - **run-budget**: 4h
 
 These make Escapement a factory project itself (#65): `verify` runs every suite one at a time and writes JUnit (`manifest/run-suites.ts`), so a contract can select one assertion as `manifest/test-x.ts::<message>`. A new worktree needs `npm ci --prefix manifest` once; `setup` is left unset so validations stay fast.
-
-## Project Context
-
-@~/escapement-ctx/PROJECT_LORE.md

@@ -183,6 +183,37 @@ function registration() {
   );
 }
 
+/** The doc's lines outside fenced code blocks (``` or ~~~). */
+function unfenced(text: string): string[] {
+  const out: string[] = [];
+  let fence = "";
+  for (const line of text.split("\n")) {
+    const m = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fence) {
+      if (m && m[1][0] === fence[0] && m[1].length >= fence.length && line.trim() === m[1]) fence = "";
+      continue;
+    }
+    if (m) {
+      fence = m[1];
+      continue;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+const read = (rel: string) => readFileSync(join(ROOT, rel), "utf-8");
+
+function claudeMd() {
+  console.log("\nEscapement's own CLAUDE.md\n");
+
+  const lines = unfenced(read("CLAUDE.md"));
+  assert(
+    !lines.some((l) => /^\s*@/.test(l) && /PROJECT_LORE/.test(l)) && !lines.some((l) => /^##\s+Project Context\s*$/.test(l)),
+    "lore-hook: Escapement's CLAUDE.md has no @ import of PROJECT_LORE.md and no Project Context section",
+  );
+}
+
 function nothing() {
   console.log("\nWhen there is nothing to load\n");
 
@@ -278,6 +309,7 @@ function size() {
 try {
   contextPath();
   registration();
+  claudeMd();
   nothing();
   size();
   console.log("\nAll lore hook tests passed.");
