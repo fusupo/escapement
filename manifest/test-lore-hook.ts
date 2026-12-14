@@ -296,6 +296,19 @@ function docs() {
     outside.test(note) && outside.test(unfenced(hooks).join("\n")) && outside.test(unfenced(claudeHooks).join("\n")),
     "lore-hook: CLAUDE.md, the README's Hooks section and CONTEXT_PATH.md say a lore linking outside its folder is not loaded",
   );
+
+  // #136, AC-6: a linked lore in the repository loads only from a tracked
+  // file, and no sentence still says a linked lore simply loads.
+  const docs = [note, unfenced(hooks).join("\n"), unfenced(claudeHooks).join("\n")];
+  const tracked = /linked lore must (?:also )?point at a file git tracks/;
+  const unqualified = (text: string) =>
+    text
+      .split(/(?<=[.;])\s+/)
+      .some((s) => /lore linked/.test(s) && /still (?:loads|works)/.test(s) && !/git tracks|tracked/.test(s));
+  assert(
+    docs.every((d) => tracked.test(d) && !unqualified(d)),
+    "lore-hook: CLAUDE.md, the README's Hooks section and CONTEXT_PATH.md say a linked lore inside the repository must point at a file git tracks",
+  );
 }
 
 /** A changelog entry: its line and the indented lines under it. */
