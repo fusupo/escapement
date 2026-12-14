@@ -457,30 +457,7 @@ Before confirming the archive, perform a retro pass on `PROJECT_LORE.md` — the
    - rule — *why: reason*
    ```
 
-5. **First-run nudge (CLAUDE.md reference):**
-   If `PROJECT_LORE.md` was **newly created** in this retro, check whether the project's `CLAUDE.md` already references it:
-   ```bash
-   grep -q "PROJECT_LORE" CLAUDE.md
-   ```
-   If no match, offer to add a reference so the file auto-loads in future sessions:
-   ```
-   AskUserQuestion:
-     question: "Add @{lore-path}/PROJECT_LORE.md reference to CLAUDE.md so it auto-loads?"
-     header: "Auto-load"
-     options:
-       - "Yes, add reference"
-       - "No, I'll handle it manually"
-   ```
-   If yes, append to CLAUDE.md under an appropriate section (e.g., after "Escapement Settings" or in a "Project Context" section):
-   ```markdown
-   ## Project Context
-
-   @{relative-path-to-lore-file}
-   ```
-   - Context mode: `@../myproject-ctx/PROJECT_LORE.md` (or whatever the resolved path is)
-   - In-repo mode: `@PROJECT_LORE.md`
-
-   This is a **one-time nudge**, not enforcement — the user retains control.
+   The lore needs no `@` import in CLAUDE.md: Escapement's SessionStart hook (`hooks/load-project-lore.sh`) adds it to every session from the same location, in every worktree (#127). Don't add one, and don't offer to.
 
 #### Skip condition
 
@@ -838,10 +815,11 @@ No PR found for this work.
 
 ---
 
-**Version:** 2.10.0
-**Last Updated:** 2026-12-13
+**Version:** 2.11.0
+**Last Updated:** 2026-12-14
 **Maintained By:** Escapement
 **Changelog:**
+- v2.11.0: Phase 4.5 no longer offers to add an `@` import of PROJECT_LORE.md to CLAUDE.md (the first-run nudge): the SessionStart hook loads the lore (#127)
 - v2.10.0: Context-path comes from the project's `.escapement.md` when it has one (committed, or private and untracked in the main checkout), else CLAUDE.md, through `get-context-path.sh --absolute` (#133)
 - v2.9.1: Phase 1.6 searches only this repository's worktrees: block A passes the runs recorded for it (`factory status --all`), and a transcript counts only when it started in one of them. Slices wait in the git dir and block B numbers a session's logs in order, hook logs first. A stale block A's leftovers are removed only when provably its slices (#129)
 - v2.9.0: Phase 1.6 archives every other session that worked on the issue, with no compaction first: `scripts/find-session-transcripts.py` finds them (the issue branch, or the run's worktree during the run, removed worktrees included), slices each from its cursor and gates it; hook logs in other worktrees are adopted through `slice-session-log.sh adopt` when included; one question for what the gate can't decide; Phase 4's README gets a Sessions table. Subagent transcripts aren't archived (#89)

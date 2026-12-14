@@ -267,6 +267,8 @@ Skills are invoked automatically by Claude Code when relevant, or explicitly wit
 
 Compacting before archiving is optional (#89). `archive-work` finds the other sessions itself: a factory run's session in its own worktree, sessions in worktrees that have since been removed, and setup in the main checkout. It also brings in the logs the hook wrote into another worktree's root. A session that also worked on another branch is offered, not included without asking. Subagent transcripts aren't archived. See [Session Archiving](docs/SESSION-ARCHIVING.md#other-sessions-that-worked-on-the-issue).
 
+**SessionStart hook** (`load-project-lore.sh`). It adds the project's lore to every session, on startup, `/clear` and compaction (#127): `{context-path}/PROJECT_LORE.md`, or `PROJECT_LORE.md` in the main checkout's root without a context-path. It finds the file from the main checkout, so it works in any worktree, wherever it lives, where an `@` import in CLAUDE.md would point nowhere. A lore of up to 9,000 characters is added whole; a longer one is replaced by its path and an instruction to read it first, since Claude Code shows only a preview of hook output over 10,000 characters. Outside git, or without a lore file, it adds nothing. `jq` is optional for it. **Remove any existing lore import:** a project with a `@…/PROJECT_LORE.md` line in CLAUDE.md or CLAUDE.local.md must delete it, or the lore loads twice. See [CONTEXT_PATH.md](docs/CONTEXT_PATH.md).
+
 **PreToolUse hook** (`factory-exec-guard.sh`). It keeps a factory run's builds and tests on the shared build lock. It acts only in a worktree whose run is being implemented under an authorization (a marker the runner keeps inside `.git`), and refuses the project's `static` and `verify` commands unless they go through `factory exec`. Everywhere else it exits at once. A project opts out with `exec-hook: off`. See [FACTORY_CLI.md](docs/FACTORY_CLI.md#the-exec-guard).
 
 ## Agents
@@ -345,6 +347,7 @@ By default, development artifacts (session logs, archives) live inside your code
 - **`stash-artifact`** saves ad hoc scripts and notes to `{context-path}/{branch}/scripts/` or `{context-path}/{branch}/notes/`.
 - **Factory runs** keep their contract, logs, reports and verdicts in `{context-path}/{branch}/runs/{run_id}/`, read from the main checkout's `.escapement.md`, else its `CLAUDE.md`.
 - **`setup-work`** reads `{context-path}/PROJECT_LORE.md` and related archives as context.
+- **The SessionStart hook** adds `{context-path}/PROJECT_LORE.md` to every session, in any worktree, so CLAUDE.md doesn't import it.
 
 The PreCompact hook always writes `SESSION_LOG_{N}.jsonl` to the project root, alongside the scratchpad, and `archive-work` moves the logs at archive time. The manifest database is never under context-path (see [Layer 3](#layer-3-the-manifest)).
 
@@ -381,6 +384,7 @@ escapement/
 ├── hooks/
 │   ├── hooks.json            # Hook configuration
 │   ├── archive-session-log.sh # PreCompact hook (JSONL slice)
+│   ├── load-project-lore.sh   # SessionStart hook: adds the project's PROJECT_LORE.md
 │   └── factory-exec-guard.sh  # PreToolUse hook: a run's checks go through factory exec
 ├── manifest/                 # Manifest and factory CLIs (TypeScript, SQLite)
 │   ├── manifest-cli.ts       # Manifest entry point; run it through scripts/manifest.sh
@@ -554,9 +558,14 @@ fusupo
 
 ## Version
 
-**Current:** 4.11.0
+**Current:** 4.12.0
 
 **Changelog:**
+- 4.12.0 (2026-12-14): The project's lore is loaded by a SessionStart hook, not an `@` import in CLAUDE.md (#127)
+  - **The hook.** `hooks/load-project-lore.sh` adds `{context-path}/PROJECT_LORE.md` (else `PROJECT_LORE.md` in the main checkout's root) on startup, `/clear` and compaction, found from the main checkout, so it loads in any worktree wherever it lives. Up to 9,000 characters are added whole; a longer lore is replaced by its path and an instruction to read it first. Outside git, or without a lore file, it adds nothing
+  - **Remove any existing lore import.** A project with a `@…/PROJECT_LORE.md` line in CLAUDE.md or CLAUDE.local.md must remove it, or the lore loads twice. Escapement's own CLAUDE.md drops its `@~/escapement-ctx/PROJECT_LORE.md` import
+  - **archive-work 2.11.0** no longer offers to add a lore import to CLAUDE.md (Phase 4.5's first-run nudge)
+  - Outside the repository, the maintainer's `modify-escapement.sh` creates its run worktree with `scripts/worktree.sh`
 - 4.11.0 (2026-12-13): Escapement Settings can live in `.escapement.md`, committed or private, instead of CLAUDE.md (#133)
   - **Which file.** A committed `.escapement.md` in the worktree, else a private (untracked) one in the main checkout that every worktree sees, else CLAUDE.md. The file is chosen whole, never merged, and `CLAUDE.local.md` is never read. The runner (`manifest/factory/settings-source.ts`), `get-context-path.sh` and `migrate-archives.py` follow the same rule, and `factory check` reports `settings_source` and `settings_ignored`
   - **Private settings are fixed at approval.** `factory approve` records the settings in the authorization's `baseline_json`. A private file changed mid-run refuses `validate` and `pr` with `settings_changed` (no attempt used) until `factory approve` runs again with the same contract, which records the new settings (`settings_rebased`). Moving committed settings between CLAUDE.md and `.escapement.md` is an execution-policy change

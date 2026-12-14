@@ -92,7 +92,13 @@ ${XDG_DATA_HOME:-~/.local/share}/escapement/worktrees/{owner}-{repo}/{name}
 
 `{owner}-{repo}` comes from the main checkout's origin URL, or is the main checkout's directory name. `worktree.sh add|path|list|remove` creates, prints, lists and removes them; `manifest-dispatch` uses it. When the worktree is Escapement itself, `add` also runs `npm ci --prefix manifest`.
 
-**Imports in CLAUDE.md.** Claude Code resolves an `@` import relative to the file that holds it, and each worktree has its own copy of CLAUDE.md. A relative import of a context file, such as `@../myproject-ctx/PROJECT_LORE.md`, only works from a worktree next to the main checkout. Import it by an absolute or home-relative path instead (`@~/myproject-ctx/PROJECT_LORE.md`), as Escapement's own CLAUDE.md does.
+**The lore, without an import.** Claude Code resolves an `@` import relative to the file that holds it, and each worktree has its own copy of CLAUDE.md. A relative import of a context file, such as `@../myproject-ctx/PROJECT_LORE.md`, only works from a worktree next to the main checkout, and a home-relative one agrees with context-path only while the main checkout sits in one place. So don't import the lore at all: Escapement's SessionStart hook (`hooks/load-project-lore.sh`, #127) adds `{context-path}/PROJECT_LORE.md` to every session, found with `get-context-path.sh --absolute`, so it loads in the main checkout and in any worktree, wherever it lives. Without a context-path it reads `PROJECT_LORE.md` in the main checkout's root.
+
+- A lore of up to 9,000 characters is added whole. A longer one is replaced by its absolute path and an instruction to read it before starting work, because Claude Code shows Claude only a preview of hook output over 10,000 characters.
+- The hook runs on startup, `/clear` and compaction. It doesn't run on resume or fork, whose restored conversation already holds the lore.
+- Outside git, or without a lore file, it adds nothing.
+
+**Remove any existing lore import.** A project that still imports its lore, with a `@…/PROJECT_LORE.md` or `@PROJECT_LORE.md` line (archive-work offered to add one before 2.11.0), must remove that line from CLAUDE.md or CLAUDE.local.md: the hook loads the lore, and with the import it would load twice.
 
 ### 2. Context Directory Structure
 

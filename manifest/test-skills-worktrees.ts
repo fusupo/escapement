@@ -107,8 +107,8 @@ function contextPath() {
 
   const claudeMd = read("CLAUDE.md");
   assert(
-    /^@~\/escapement-ctx\/PROJECT_LORE\.md$/m.test(claudeMd) && !/^@\.\.\//m.test(claudeMd),
-    "Escapement's CLAUDE.md imports its lore by a home-relative path, not a relative one",
+    !/^@.*PROJECT_LORE\.md\s*$/m.test(claudeMd) && !/^@\.\.\//m.test(claudeMd),
+    "Escapement's CLAUDE.md imports neither its lore (the SessionStart hook loads it, #127) nor anything by a relative path",
   );
 }
 
